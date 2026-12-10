@@ -22,5 +22,10 @@
         "text": "## Interface: 16001\n## Title: |cff55ff55SmartPath|r\n## Notes: Standalone terrain and transportation routing (preview)\n## Version: 0.1.18\n## SavedVariablesPerCharacter: SmartPathDB\n## SavedVariables: SmartPathDiagnostics\n## IconTexture: Interface\\AddOns\\SmartPath\\Icon\n## X-License: GPL-3.0-or-later\nDiagnostics.lua\nEngine\\Locales\\enUS.lua\nEngine\\Data\\Routes.lua\nEngine\\Data\\Transports.lua\nEngine\\Data\\Taxi.lua\nEngine\\Data\\Portals.lua\nEngine\\Data\\Zones.lua\nEngine\\Data\\Walks.lua\nEngine\\Data\\WalkZones.lua\nEngine\\Data\\RoadCells.lua\nEngine\\Data\\RoadEdges.lua\nEngine\\Transport\\Model.lua\nEngine\\Routing\\Savings.lua\nEngine\\Routing\\PlanBounds.lua\nEngine\\Routing\\Planner.lua\nEngine\\Routing\\LegPoints.lua\nEngine\\Nav\\Nav.xml\nEngine\\Routing\\PathCeiling.lua\nEngine\\Routing\\PathGrid.lua\nEngine\\Routing\\Path.lua\nEngine\\Routing\\PathJobs.lua\nEngine\\Routing\\QuestDestination.lua\nEngine\\Bootstrap.lua\nEngine\\Transport\\Timetable.lua\nEngine\\Transport\\TaxiTimes.lua\nEngine\\Transport\\Observer.lua\nEngine\\Adapter.lua\nSmartPath.lua\n"
       }
     ]
+  },
+  "SmartSort": {
+    "version": "1.0.0",
+    "path": "releases/SmartSort-1.0.0.zip",
+    "sha256": "8f052d3114a6664dc36ee0a4673a69327a1d030089c2882531ca5001edff3cc5"
   }
 }
