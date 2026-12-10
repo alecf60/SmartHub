@@ -1,0 +1,3 @@
+# SmartAuction visual redesign
+
+Based on SmartAuction 0.2.23 from the SmartHub manifest. Replace only SmartAuction.lua and copy the Media directory into the installed SmartAuction addon. Keep all other addon files and SavedVariables. This branch is intentionally not a live SmartHub release. Custom TGA assets are generated specifically for this design; native outer frame and Alliance emblem remain. No auction logic changes intended. In-game validation is still required, especially texture appearance, frame layering, docking, and all tabs. Codex should package assets with the next release, not use the text-only manifest for binary assets unless its updater supports them.
