@@ -78,11 +78,13 @@ local function createPanel()
       end
     end
     drop:SetScript("OnReceiveDrag",assign); drop:SetScript("OnClick",assign)
+    col:EnableMouse(true); col:SetScript("OnReceiveDrag",assign)
     drop:SetScript("OnEnter",function(self) if self.SetBackdropColor then self:SetBackdropColor(.11,.15,.12,1) end end)
     drop:SetScript("OnLeave",function(self) if self.SetBackdropColor then self:SetBackdropColor(.045,.055,.06,.8) end end)
     columns[rule]={child=child,rows={},count=count,scroll=scroll}
   end
   local state=text(f,"GameFontDisableSmall",""); state:SetPoint("BOTTOMLEFT",24,19)
+  state:SetWidth(315); state:SetJustifyH("LEFT"); state:SetWordWrap(false)
   local sort=button(f,"Sort Bags",125,29,function() S.Request(true,true) end); sort:SetPoint("BOTTOMRIGHT",-23,13)
   local reverse=button(f,"Reverse Order",126,29,function() S.Reverse() end); reverse:SetPoint("RIGHT",sort,"LEFT",-8,0)
   reverse:SetScript("OnEnter",function(self)
@@ -154,7 +156,10 @@ local function makeBagButton(f)
   icon:SetTexture("Interface\\AddOns\\SmartSort\\SortIcon")
   b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square","ADD")
   b:SetPushedTexture("Interface\\Buttons\\UI-Quickslot-Depress")
-  b:SetScript("OnClick",function(_,key) if key=="RightButton" then S.Toggle() else S.Request(true,true) end end)
+  b:SetScript("OnClick",function(_,key)
+    if key=="RightButton" then S.Toggle()
+    elseif not f.IsCached or not f:IsCached() then S.Request(true,true) end
+  end)
   b:SetScript("OnEnter",function(self)
     GameTooltip:SetOwner(self,"ANCHOR_TOP"); GameTooltip:SetText("SmartSort")
     GameTooltip:AddLine("Left-click: sort bags",1,1,1)

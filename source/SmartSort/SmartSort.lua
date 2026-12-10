@@ -10,8 +10,7 @@ local instant = C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
 local frame = CreateFrame("Frame")
 local db, dirty, index, protected = nil, {}, {}, {}
 local plan, pending, queued, requested, halted, busy = nil, nil, false, false, false, {}
-local waitData, retries = {}, {}
-local generation = 0
+local waitData, retries, retryCount, retryQueued = {}, {}, {}, {}
 local last = "Ready"
 local function now() return GetTime() end
 local function say(s) print("|cff69cc79SmartSort:|r "..s) end
@@ -30,7 +29,7 @@ local function meta(id, link)
   if name and q ~= nil and class ~= nil and sub ~= nil and price ~= nil then
     m={name=name,q=q,stack=maxStack or 1,equip=equip or "",icon=icon,
        price=price,class=class,sub=sub,bind=bind}
-    db.cache[id]=m; waitData[id]=nil; retries[id]=nil
+    db.cache[id]=m; waitData[id]=nil; retries[id]=nil; retryCount[id]=nil
     return m
   end
   local _,_,_,ie,ic,cl,sc
@@ -39,6 +38,16 @@ local function meta(id, link)
   if C_Item and C_Item.RequestLoadItemDataByID and (not retries[id] or now()-retries[id]>5) then
     retries[id]=now()
     pcall(C_Item.RequestLoadItemDataByID,id)
+  end
+  if not retryQueued[id] and (retryCount[id] or 0)<4 then
+    retryQueued[id]=true
+    timer(2,function()
+      retryQueued[id]=nil
+      if waitData[id] and S.RetryItem then
+        retryCount[id]=(retryCount[id] or 0)+1
+        S.RetryItem(id)
+      end
+    end)
   end
   return {name=name or ("Item "..id),q=q,stack=maxStack or 1,equip=equip or ie or "",
     icon=icon or ic,price=price,class=class or cl,sub=sub or sc,bind=bind,temporary=true}
@@ -49,8 +58,8 @@ local function slot(b,s)
     local v=C.GetContainerItemInfo(b,s)
     if v then id,n,lock,link,q,bound=v.itemID,v.stackCount,v.isLocked,v.hyperlink,v.quality,v.isBound end
   else
-    local _,_,_,_,_,_,_,_,_,_,_
-    _,n,lock,q,_,_,link,_,_,id,bound=GetContainerItemInfo(b,s)
+    local texture,readCount,readLock,readQuality,readable,lootable,readLink,filtered,noValue,readID,readBound=GetContainerItemInfo(b,s)
+    id,n,lock,link,q,bound=readID,readCount,readLock,readLink,readQuality,readBound
   end
   if not id and link then id=tonumber(link:match("item:(%d+)")) end
   if not id then return {b=b,s=s,locked=lock,key="",sig="",n=0} end
@@ -60,7 +69,7 @@ local function slot(b,s)
   end
   if C and C.GetContainerItemQuestInfo then
     local ok,v=pcall(C.GetContainerItemQuestInfo,b,s)
-    quest=ok and type(v)=="table" and (v.isQuestItem or v.questID~=nil)
+    quest=ok and type(v)=="table" and (v.isQuestItem or (tonumber(v.questID) or 0)>0)
   elseif GetContainerItemQuestInfo then
     local ok,v=pcall(GetContainerItemQuestInfo,b,s); quest=ok and v
   end
@@ -121,21 +130,22 @@ local function policy(v, rules, keepProtected)
   local safe=v.quest or cl==12 or keepProtected[v.id]
   local junk=q==0 and (m.price or 0)>0
   local cat=90
-  if cl==2 or cl==4 then cat=10
+  if cl==12 or v.quest then cat=70
+  elseif cl==2 or cl==4 then cat=10
   elseif cl==0 then
     -- potions/elixirs/flasks, food/drink, bandages, other consumables
     if sc==1 or sc==2 or sc==3 then cat=20
     elseif sc==5 then cat=30
     elseif sc==7 then cat=40
     else cat=45 end
-  elseif cl==7 or cl==5 or cl==3 then cat=50
-  elseif cl==9 then cat=60
-  elseif cl==12 or v.quest then cat=70
+  elseif cl==7 or cl==5 or cl==3 or (cl==15 and sc==1) then cat=50
+  elseif cl==9 or cl==16 then cat=60
+  elseif cl==8 then cat=45
   elseif cl==15 then cat=80
   elseif cl==1 then cat=85 end
   if safe or rule=="keep" then return 4,cat,sc end
   if junk then return 2,cat,sc end
-  if m.temporary and (cl==nil or q==nil) then return 4,cat,sc end
+  if m.temporary and (cl==nil or q==nil or (q==0 and m.price==nil)) then return 4,cat,sc end
   if rule=="sell" then
     if v.bound or m.bind==1 then
       if (m.price or 0)>0 then return 2,cat,sc end
@@ -143,10 +153,10 @@ local function policy(v, rules, keepProtected)
     end
     return 1,cat,sc
   end
-  if v.bound or m.bind==1 or cl==0 or cl==1 or cl==15 or cl==13 or cl==17 then
+  if v.bound or m.bind==1 or cl==0 or cl==1 or cl==13 or cl==17 or (cl==15 and sc~=0 and sc~=1) then
     return 4,cat,sc
   end
-  if cl==2 or cl==4 or cl==7 or cl==5 or cl==3 or cl==9 then return 1,cat,sc end
+  if cl==2 or cl==4 or cl==7 or cl==5 or cl==3 or cl==9 or cl==8 or cl==16 or (cl==15 and (sc==0 or sc==1)) then return 1,cat,sc end
   -- Uncategorized items are kept, not silently marked as disposable.
   return 4,cat,sc
 end
@@ -163,7 +173,7 @@ local function order()
   local f=bagFrame()
   local profile=f and f.profile
   local group=f and f.ItemGroup
-  if group and group.bags then
+  if type(group)=="table" and group.bags then
     for _,proxy in ipairs(group.bags) do
       local b=proxy.id
       if type(b)=="number" and b>=0 and b<=4 and not seen[b] then
@@ -370,7 +380,17 @@ function S.SetRule(id,rule)
 end
 function S.SetAuto(value)
   db.auto=value and true or false
-  if db.auto then S.Request(true,true) end
+  if db.auto then S.Request(true,true)
+  else requested=false; plan=nil; pending=nil; last="Auto placement disabled" end
+end
+function S.RetryItem(id)
+  local found,link=false,nil
+  for b,a in pairs(index) do
+    for _,v in ipairs(a) do if v.id==id then found=true; link=v.link; dirty[b]=true; break end end
+  end
+  if not found then waitData[id]=nil; retries[id]=nil; retryCount[id]=nil; return end
+  meta(id,link); plan=nil
+  if db.auto or requested then S.Request(false,false) end
 end
 function S.GetDB() return db end
 function S.Status() return last,halted,requested end
@@ -379,7 +399,10 @@ function S.Reverse()
   say("Bag traversal "..(db.reverse and "reversed." or "normal."))
 end
 local function attach()
-  if S.Attach then S.Attach() end
+  if S.Attach then
+    local ok,err=pcall(S.Attach)
+    if not ok and not S.attachError then S.attachError=true; say("Bagnon button unavailable; /ss still works.") end
+  end
 end
 local function login()
   SmartSortDB=type(SmartSortDB)=="table" and SmartSortDB or {}
@@ -414,7 +437,7 @@ local starts={MERCHANT_SHOW="merchant",BANKFRAME_OPENED="bank",TRADE_SHOW="trade
 local ends={MERCHANT_CLOSED="merchant",BANKFRAME_CLOSED="bank",TRADE_CLOSED="trade",MAIL_CLOSED="mail",AUCTION_HOUSE_CLOSED="auction"}
 local events={"PLAYER_LOGIN","BAG_UPDATE","BAG_UPDATE_DELAYED","ITEM_LOCK_CHANGED",
   "CURSOR_UPDATE","PLAYER_REGEN_ENABLED","GET_ITEM_INFO_RECEIVED","ITEM_DATA_LOAD_RESULT",
-  "EQUIPMENT_SETS_CHANGED","BAG_OPEN","ADDON_LOADED",
+  "EQUIPMENT_SETS_CHANGED","BAG_OPEN","ADDON_LOADED","PLAYER_ENTERING_WORLD",
   "MERCHANT_SHOW","MERCHANT_CLOSED","BANKFRAME_OPENED","BANKFRAME_CLOSED",
   "TRADE_SHOW","TRADE_CLOSED","MAIL_SHOW","MAIL_CLOSED","AUCTION_HOUSE_SHOW","AUCTION_HOUSE_CLOSED"}
 for _,event in ipairs(events) do pcall(frame.RegisterEvent,frame,event) end
@@ -438,12 +461,12 @@ frame:SetScript("OnEvent",function(_,event,arg,success)
       if db.auto and not halted then requested=true end
       schedule(0)
     end
-    if S.RefreshUI then S.RefreshUI() end
+    if db.rules[arg] and S.RefreshUI then S.RefreshUI() end
   elseif event=="EQUIPMENT_SETS_CHANGED" then
     refreshProtected(); plan=nil; if db.auto then S.Request(false,false) end
   elseif starts[event] then busy[starts[event]]=true
   elseif ends[event] then busy[ends[event]]=nil; schedule(0)
   elseif event=="PLAYER_REGEN_ENABLED" or event=="CURSOR_UPDATE" or event=="ITEM_LOCK_CHANGED" then
-    schedule(0)
-  elseif event=="BAG_OPEN" or event=="ADDON_LOADED" then timer(0,attach) end
+    schedule(0); if event=="PLAYER_REGEN_ENABLED" then attach() end
+  elseif event=="BAG_OPEN" or event=="ADDON_LOADED" or event=="PLAYER_ENTERING_WORLD" then timer(0,attach); if event=="PLAYER_ENTERING_WORLD" then timer(.3,attach) end end
 end)
