@@ -132,7 +132,8 @@ local function createPanel()
         r.id=item.id
         local name,_,quality,_,_,_,_,_,_,icon=info(item.id)
         r.icon:SetTexture(icon or 134400); r.label:SetText(name or item.name)
-        if quality and GetItemQualityColor then r.label:SetTextColor(GetItemQualityColor(quality))
+        if quality and GetItemQualityColor then
+          local red,green,blue=GetItemQualityColor(quality); r.label:SetTextColor(red,green,blue)
         else r.label:SetTextColor(1,1,1) end
         r:Show()
       end
