@@ -1,13 +1,37 @@
 {
-  "SmartAuction": {
-    "base_version": "0.2.17",
-    "version": "0.2.18",
+  "SmartPath": {
+    "base_version": "0.1.13",
+    "version": "0.1.14",
     "patches": [
       {
+        "file": "Diagnostics.lua",
+        "before": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "after": "a1c4ea8030e8f494c758fd3e23f0cd86c62e4f4f471e7ca419a74e7c967e736b",
+        "text": "local addon = ...\nlocal db = addon .. \"Diagnostics\"\nlocal previous = geterrorhandler()\nlocal function capture(message)\n    local s = tostring(message or \"\"):gsub(\"\\\\\", \"/\")\n    local file, line = s:match(\"AddOns/\" .. addon .. \"/([%w_/%.-]+%.lua):(%d+):\")\n    if not file then return end\n    local kind = s:find(\"nil value\", 1, true) and \"nil\" or s:find(\"attempt to call\", 1, true) and \"call\" or s:find(\"bad argument\", 1, true) and \"argument\" or \"other\"\n    local key = \"SHDIAG:\" .. file .. \":\" .. line .. \":\" .. kind\n    if type(_G[db]) ~= \"table\" then _G[db] = {} end\n    local records = _G[db]\n    for i = 1, #records do if records[i] == key then return end end\n    if #records < 100 then records[#records + 1] = key end\nend\nseterrorhandler(function(message)\n    pcall(capture, message)\n    return previous(message)\nend)\n"
+      },
+      {
+        "file": "SmartPath.toc",
+        "before": "aa99e2e56c0fbb39e78931db18d71daf7312e49028b61d5d2066095bf2570da6",
+        "after": "1d5eaabadf30ede3f46b83c32c104295b885b985a25299254843dd6d10b5831b",
+        "text": "## Interface: 16001\n## Title: |cff55ff55SmartPath|r\n## Notes: Standalone terrain and transportation routing (preview)\n## Version: 0.1.14\n## SavedVariablesPerCharacter: SmartPathDB\n## SavedVariables: SmartPathDiagnostics\n## IconTexture: Interface\\AddOns\\SmartPath\\Icon\n## X-License: GPL-3.0-or-later\nDiagnostics.lua\nEngine\\Locales\\enUS.lua\nEngine\\Data\\Routes.lua\nEngine\\Data\\Transports.lua\nEngine\\Data\\Taxi.lua\nEngine\\Data\\Portals.lua\nEngine\\Data\\Zones.lua\nEngine\\Data\\Walks.lua\nEngine\\Data\\WalkZones.lua\nEngine\\Data\\RoadCells.lua\nEngine\\Data\\RoadEdges.lua\nEngine\\Transport\\Model.lua\nEngine\\Routing\\Savings.lua\nEngine\\Routing\\PlanBounds.lua\nEngine\\Routing\\Planner.lua\nEngine\\Routing\\LegPoints.lua\nEngine\\Nav\\Nav.xml\nEngine\\Routing\\PathCeiling.lua\nEngine\\Routing\\PathGrid.lua\nEngine\\Routing\\Path.lua\nEngine\\Routing\\PathJobs.lua\nEngine\\Routing\\QuestDestination.lua\nEngine\\Bootstrap.lua\nEngine\\Transport\\Timetable.lua\nEngine\\Transport\\TaxiTimes.lua\nEngine\\Transport\\Observer.lua\nEngine\\Adapter.lua\nSmartPath.lua\n"
+      }
+    ]
+  },
+  "SmartAuction": {
+    "base_version": "0.2.18",
+    "version": "0.2.19",
+    "patches": [
+      {
+        "file": "Diagnostics.lua",
+        "before": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "after": "a1c4ea8030e8f494c758fd3e23f0cd86c62e4f4f471e7ca419a74e7c967e736b",
+        "text": "local addon = ...\nlocal db = addon .. \"Diagnostics\"\nlocal previous = geterrorhandler()\nlocal function capture(message)\n    local s = tostring(message or \"\"):gsub(\"\\\\\", \"/\")\n    local file, line = s:match(\"AddOns/\" .. addon .. \"/([%w_/%.-]+%.lua):(%d+):\")\n    if not file then return end\n    local kind = s:find(\"nil value\", 1, true) and \"nil\" or s:find(\"attempt to call\", 1, true) and \"call\" or s:find(\"bad argument\", 1, true) and \"argument\" or \"other\"\n    local key = \"SHDIAG:\" .. file .. \":\" .. line .. \":\" .. kind\n    if type(_G[db]) ~= \"table\" then _G[db] = {} end\n    local records = _G[db]\n    for i = 1, #records do if records[i] == key then return end end\n    if #records < 100 then records[#records + 1] = key end\nend\nseterrorhandler(function(message)\n    pcall(capture, message)\n    return previous(message)\nend)\n"
+      },
+      {
         "file": "SmartAuction.toc",
-        "before": "aff8acdf0e550ee374ebe09d19f1bdbc68de0b41734931bdbd1731d4e24efaf1",
-        "after": "03f43d7515a76a0cdc3b32c8706f112dfbae2b84469fb074b0d94faedcdc2780",
-        "text": "## Interface: 16001\n## Title: |cff55ff55SmartAuction|r\n## Notes: Market data by Umbral Market - https://umbralmarket.com/forever\n## Version: 0.2.18\n## SavedVariables: SmartAuctionDB\n## IconTexture: Interface\\AddOns\\SmartAuction\\Icon\nMarketData.lua\nSmartAuction.lua\n"
+        "before": "03f43d7515a76a0cdc3b32c8706f112dfbae2b84469fb074b0d94faedcdc2780",
+        "after": "090d0fff5e80646fd0af06cb503c8bc24331b3e35f793501148a3a9305e925da",
+        "text": "## Interface: 16001\n## Title: |cff55ff55SmartAuction|r\n## Notes: Market data by Umbral Market - https://umbralmarket.com/forever\n## Version: 0.2.19\n## SavedVariables: SmartAuctionDB, SmartAuctionDiagnostics\n## IconTexture: Interface\\AddOns\\SmartAuction\\Icon\nDiagnostics.lua\nMarketData.lua\nSmartAuction.lua\n"
       }
     ]
   }
