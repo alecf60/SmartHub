@@ -1,1 +1,14 @@
-{}
+{
+  "SmartAuction": {
+    "base_version": "0.2.17",
+    "version": "0.2.18",
+    "patches": [
+      {
+        "file": "SmartAuction.toc",
+        "before": "aff8acdf0e550ee374ebe09d19f1bdbc68de0b41734931bdbd1731d4e24efaf1",
+        "after": "03f43d7515a76a0cdc3b32c8706f112dfbae2b84469fb074b0d94faedcdc2780",
+        "text": "## Interface: 16001\n## Title: |cff55ff55SmartAuction|r\n## Notes: Market data by Umbral Market - https://umbralmarket.com/forever\n## Version: 0.2.18\n## SavedVariables: SmartAuctionDB\n## IconTexture: Interface\\AddOns\\SmartAuction\\Icon\nMarketData.lua\nSmartAuction.lua\n"
+      }
+    ]
+  }
+}
