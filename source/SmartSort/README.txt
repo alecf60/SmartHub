@@ -1,0 +1,8 @@
+SmartSort 1.1.0 - WoW Forever
+/ss opens settings. /ss sort forces a sort. /ss status reports state. /ss stop halts.
+Keep and Sell lists remember explicit preferences; dropping an item returns it to its original slot and immediately requests reclassification.
+Default order: auction items, vendor junk, empty slots, keep items. Each section groups by item class/subclass and name.
+Grey items with a vendor value are junk; tradable equipment, trade goods and recipes default to auction; consumables, quest items, bound gear, saved equipment, bags and miscellaneous items default to keep. Explicit Sell for bound items with a vendor price goes into vendor section. SmartSort never sells anything and does not read or alter your junk seller's rules.
+Automatic placement responds to bag updates and uses a persistent metadata cache plus an in-memory inventory index; only dirty general bags are rescanned. Identical partial stacks are consolidated first. Specialty bags, reagent bags and keyring are excluded for compatibility. Uses Bagnon reverseBags/reverseSlots settings when available; /ss reverse overrides traversal.
+The native Bagnon menu layout includes a SmartSort icon via GetExtraButtons; left click sorts, right click opens settings. No labeled bag sections, no changes to Bagnon files.
+Combat, cursor, merchant, bank, trade, mail and auction interactions defer moves. A rejected move halts rather than retrying indefinitely; /ss sort resumes. An empty middle gap requires available slots. Client/server locking may delay or prohibit automatic moves; live Forever validation required. If metadata is not loaded, conservative placement is reconsidered when the item data arrives. Settings are shared with the previous SmartSort version.

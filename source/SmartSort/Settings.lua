@@ -1,0 +1,187 @@
+local _, S = ...
+local panel, refresh, installed
+local info=C_Item and C_Item.GetItemInfo or GetItemInfo
+local function text(parent,font,value)
+  local t=parent:CreateFontString(nil,"OVERLAY",font or "GameFontNormal")
+  t:SetText(value or ""); return t
+end
+local function button(parent,label,w,h,click)
+  local b=CreateFrame("Button",nil,parent,"UIPanelButtonTemplate")
+  b:SetSize(w,h); b:SetText(label); b:SetScript("OnClick",click); return b
+end
+local function border(parent,edge,shade)
+  if parent.SetBackdrop then
+    parent:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Tooltips\\UI-Tooltip-Border",
+      edgeSize=12,insets={left=3,right=3,top=3,bottom=3}})
+    parent:SetBackdropColor(.045,.055,.06,shade or .95)
+    parent:SetBackdropBorderColor(unpack(edge or {.38,.35,.28,1}))
+  end
+end
+local function cursorID()
+  local k,id,link=GetCursorInfo()
+  if k~="item" then return nil end
+  return tonumber(id) or (link and tonumber(link:match("item:(%d+)")))
+end
+local function createPanel()
+  local f=CreateFrame("Frame","SmartSortWindow",UIParent,BackdropTemplateMixin and "BackdropTemplate" or nil)
+  f:SetSize(660,480); f:SetPoint("CENTER"); f:SetFrameStrata("DIALOG")
+  f:SetClampedToScreen(true); f:SetMovable(true); f:EnableMouse(true)
+  border(f,{.64,.51,.30,1},.98)
+  local header=CreateFrame("Frame",nil,f)
+  header:SetPoint("TOPLEFT",9,-9); header:SetPoint("TOPRIGHT",-9,-9); header:SetHeight(48)
+  header:EnableMouse(true); header:RegisterForDrag("LeftButton")
+  header:SetScript("OnDragStart",function() f:StartMoving() end)
+  header:SetScript("OnDragStop",function() f:StopMovingOrSizing() end)
+  local emblem=header:CreateTexture(nil,"ARTWORK"); emblem:SetSize(34,34); emblem:SetPoint("LEFT",9,0)
+  emblem:SetTexture("Interface\\Icons\\INV_Misc_Bag_08")
+  local title=text(header,"GameFontNormalLarge","SmartSort"); title:SetPoint("LEFT",emblem,"RIGHT",12,7)
+  local sub=text(header,"GameFontHighlightSmall","Inventory organization"); sub:SetPoint("LEFT",title,"LEFT",0,-19)
+  local close=CreateFrame("Button",nil,f,"UIPanelCloseButton"); close:SetPoint("TOPRIGHT",-4,-4)
+  local line=f:CreateTexture(nil,"ARTWORK"); line:SetColorTexture(.55,.44,.26,.65)
+  line:SetPoint("TOPLEFT",20,-62); line:SetPoint("TOPRIGHT",-20,-62); line:SetHeight(1)
+  local auto=CreateFrame("CheckButton",nil,f,"UICheckButtonTemplate")
+  auto:SetPoint("TOPLEFT",19,-73); auto:SetSize(26,26)
+  local autoLabel=text(f,"GameFontNormal","Automatic loot placement"); autoLabel:SetPoint("LEFT",auto,"RIGHT",4,0)
+  local autoHint=text(f,"GameFontDisableSmall","New loot is stacked and moved into its appropriate group.")
+  autoHint:SetPoint("TOPLEFT",autoLabel,"BOTTOMLEFT",0,-3)
+  auto:SetScript("OnClick",function(self) S.SetAuto(self:GetChecked()) end)
+  local search=CreateFrame("EditBox",nil,f,"InputBoxTemplate"); search:SetSize(205,24)
+  search:SetPoint("TOPRIGHT",-25,-78); search:SetAutoFocus(false)
+  search:SetScript("OnEscapePressed",function(self) self:ClearFocus() end)
+  local placeholder=text(f,"GameFontDisableSmall","Filter item preferences")
+  placeholder:SetPoint("LEFT",search,"LEFT",7,0)
+  local columns={}
+  for i,rule in ipairs({"keep","sell"}) do
+    local color=rule=="keep" and {.24,.63,.35,1} or {.69,.48,.23,1}
+    local col=CreateFrame("Frame",nil,f,BackdropTemplateMixin and "BackdropTemplate" or nil)
+    col:SetSize(304,300); col:SetPoint("TOPLEFT",i==1 and 21 or 335,-125)
+    border(col,color)
+    local title=text(col,"GameFontNormalLarge",rule=="keep" and "Keep List" or "Sell List")
+    title:SetTextColor(color[1]+.15,color[2]+.12,color[3]+.10); title:SetPoint("TOPLEFT",13,-13)
+    local count=text(col,"GameFontHighlightSmall","0 items"); count:SetPoint("TOPRIGHT",-13,-17)
+    local hint=text(col,"GameFontDisableSmall",rule=="keep" and "Bottom of bags" or "Top of bags; does not sell")
+    hint:SetPoint("TOPLEFT",13,-36)
+    local scroll=CreateFrame("ScrollFrame",nil,col,"UIPanelScrollFrameTemplate")
+    scroll:SetPoint("TOPLEFT",10,-57); scroll:SetSize(265,180)
+    local child=CreateFrame("Frame",nil,scroll); child:SetSize(265,180); scroll:SetScrollChild(child)
+    local drop=CreateFrame("Button",nil,col,BackdropTemplateMixin and "BackdropTemplate" or nil)
+    drop:SetPoint("BOTTOMLEFT",10,10); drop:SetPoint("BOTTOMRIGHT",-10,10); drop:SetHeight(43); border(drop,color,.8)
+    local dropTitle=text(drop,"GameFontHighlight","Drop item here")
+    dropTitle:SetPoint("CENTER",0,7)
+    local dropSub=text(drop,"GameFontDisableSmall","Applies to all copies")
+    dropSub:SetPoint("CENTER",0,-8)
+    local function assign()
+      local id=cursorID()
+      if id then
+        ClearCursor()
+        S.SetRule(id,rule)
+      end
+    end
+    drop:SetScript("OnReceiveDrag",assign); drop:SetScript("OnClick",assign)
+    drop:SetScript("OnEnter",function(self) if self.SetBackdropColor then self:SetBackdropColor(.11,.15,.12,1) end end)
+    drop:SetScript("OnLeave",function(self) if self.SetBackdropColor then self:SetBackdropColor(.045,.055,.06,.8) end end)
+    columns[rule]={child=child,rows={},count=count,scroll=scroll}
+  end
+  local state=text(f,"GameFontDisableSmall",""); state:SetPoint("BOTTOMLEFT",24,19)
+  local sort=button(f,"Sort Bags",125,29,function() S.Request(true,true) end); sort:SetPoint("BOTTOMRIGHT",-23,13)
+  local reverse=button(f,"Reverse Order",126,29,function() S.Reverse() end); reverse:SetPoint("RIGHT",sort,"LEFT",-8,0)
+  reverse:SetScript("OnEnter",function(self)
+    GameTooltip:SetOwner(self,"ANCHOR_TOP"); GameTooltip:SetText("Reverse displayed bag direction")
+    GameTooltip:AddLine("Use only if your bag layout is reversed.",1,1,1); GameTooltip:Show()
+  end)
+  reverse:SetScript("OnLeave",function() GameTooltip:Hide() end)
+  refresh=function()
+    local db=S.GetDB(); if not db then return end
+    local query=search:GetText():lower(); placeholder:SetShown(query=="")
+    auto:SetChecked(db.auto)
+    for rule,col in pairs(columns) do
+      local ids,total={},0
+      for id,v in pairs(db.rules) do
+        if v==rule then
+          total=total+1
+          local name=info(id) or ("Item "..id)
+          if query=="" or name:lower():find(query,1,true) or tostring(id):find(query,1,true) then
+            ids[#ids+1]={id=id,name=name}
+          end
+        end
+      end
+      table.sort(ids,function(a,b) if a.name==b.name then return a.id<b.id end return a.name<b.name end)
+      col.count:SetText(total..(total==1 and " item" or " items"))
+      for _,r in ipairs(col.rows) do r:Hide() end
+      for i,item in ipairs(ids) do
+        local r=col.rows[i]
+        if not r then
+          r=CreateFrame("Frame",nil,col.child); r:SetSize(265,29); r:SetPoint("TOPLEFT",0,-(i-1)*29)
+          r:EnableMouse(true)
+          local bg=r:CreateTexture(nil,"BACKGROUND"); bg:SetAllPoints(); bg:SetColorTexture(.7,.7,.7,i%2==0 and .045 or .015)
+          r.icon=r:CreateTexture(nil,"ARTWORK"); r.icon:SetSize(23,23); r.icon:SetPoint("LEFT",3,0)
+          r.icon:SetTexCoord(.08,.92,.08,.92)
+          r.label=text(r,"GameFontHighlightSmall",""); r.label:SetPoint("LEFT",r.icon,"RIGHT",7,0)
+          r.label:SetWidth(172); r.label:SetJustifyH("LEFT"); r.label:SetWordWrap(false)
+          r.switch=button(r,rule=="keep" and ">" or "<",23,23,function() S.SetRule(r.id,rule=="keep" and "sell" or "keep") end)
+          r.switch:SetPoint("RIGHT",-26,0)
+          r.remove=button(r,"X",23,23,function() S.SetRule(r.id,nil) end); r.remove:SetPoint("RIGHT",0,0)
+          r:SetScript("OnEnter",function(self)
+            GameTooltip:SetOwner(self,"ANCHOR_RIGHT"); GameTooltip:SetHyperlink("item:"..self.id); GameTooltip:Show()
+          end)
+          r:SetScript("OnLeave",function() GameTooltip:Hide() end)
+          col.rows[i]=r
+        end
+        r.id=item.id
+        local name,_,quality,_,_,_,_,_,_,icon=info(item.id)
+        r.icon:SetTexture(icon or 134400); r.label:SetText(name or item.name)
+        if quality and GetItemQualityColor then r.label:SetTextColor(GetItemQualityColor(quality))
+        else r.label:SetTextColor(1,1,1) end
+        r:Show()
+      end
+      col.child:SetHeight(math.max(180,#ids*29))
+    end
+    local status=S.Status(); state:SetText(status)
+  end
+  search:SetScript("OnTextChanged",refresh)
+  f:SetScript("OnShow",refresh); f:Hide()
+  tinsert(UISpecialFrames,"SmartSortWindow"); panel=f
+end
+function S.RefreshUI() if panel and panel:IsShown() then refresh() end end
+function S.Toggle()
+  if not panel then createPanel() end
+  if panel:IsShown() then panel:Hide() else panel:Show() end
+end
+local function makeBagButton(f)
+  local b=CreateFrame("Button",nil,f)
+  b:SetSize(20,20); b:RegisterForClicks("LeftButtonUp","RightButtonUp")
+  local icon=b:CreateTexture(nil,"ARTWORK"); icon:SetPoint("TOPLEFT",2,-2); icon:SetPoint("BOTTOMRIGHT",-2,2)
+  icon:SetTexture("Interface\\AddOns\\SmartSort\\SortIcon")
+  b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square","ADD")
+  b:SetPushedTexture("Interface\\Buttons\\UI-Quickslot-Depress")
+  b:SetScript("OnClick",function(_,key) if key=="RightButton" then S.Toggle() else S.Request(true,true) end end)
+  b:SetScript("OnEnter",function(self)
+    GameTooltip:SetOwner(self,"ANCHOR_TOP"); GameTooltip:SetText("SmartSort")
+    GameTooltip:AddLine("Left-click: sort bags",1,1,1)
+    GameTooltip:AddLine("Right-click: settings",1,1,1); GameTooltip:Show()
+  end)
+  b:SetScript("OnLeave",function() GameTooltip:Hide() end)
+  return b
+end
+local attached={}
+function S.Attach()
+  local f=S.BagFrame()
+  if not f or attached[f] or InCombatLockdown() then return end
+  -- Bagnon computes its menu width and search/title anchors from
+  -- GetExtraButtons. Supply our button through that normal layout path.
+  if type(f.GetExtraButtons)=="function" and type(f.Layout)=="function" then
+    local b=makeBagButton(f); local old=f.GetExtraButtons
+    f.GetExtraButtons=function(self,...)
+      local original=old(self,...) or {}
+      local buttons={}
+      for _,v in ipairs(original) do if v then buttons[#buttons+1]=v end end
+      buttons[#buttons+1]=b
+      return buttons
+    end
+    attached[f]=b
+    if f:IsShown() then f:Layout() end
+  else
+    -- Older Bagnon: no unsafe guessed anchor; slash command remains usable.
+    attached[f]=false
+  end
+end

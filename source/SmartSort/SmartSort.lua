@@ -1,0 +1,449 @@
+-- SmartSort 1.1.0: deterministic inventory policy, no vendor actions.
+local _, S = ...
+S = S or {}
+local C = C_Container
+local num = C and C.GetContainerNumSlots or GetContainerNumSlots
+local free = C and C.GetContainerNumFreeSlots or GetContainerNumFreeSlots
+local pickup = C and C.PickupContainerItem or PickupContainerItem
+local itemInfo = C_Item and C_Item.GetItemInfo or GetItemInfo
+local instant = C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
+local frame = CreateFrame("Frame")
+local db, dirty, index, protected = nil, {}, {}, {}
+local plan, pending, queued, requested, halted, busy = nil, nil, false, false, false, {}
+local waitData, retries = {}, {}
+local generation = 0
+local last = "Ready"
+local function now() return GetTime() end
+local function say(s) print("|cff69cc79SmartSort:|r "..s) end
+local function timer(t, f) C_Timer.After(t, f) end
+local function allDirty()
+  for b=0,4 do dirty[b]=true end
+end
+local function cursor() return GetCursorInfo() ~= nil end
+local function blocked()
+  return InCombatLockdown() or cursor() or next(busy) ~= nil
+end
+local function meta(id, link)
+  local m = db.cache[id]
+  if m then return m end
+  local name,_,q,_,_,_,_,maxStack,equip,icon,price,class,sub,bind = itemInfo(link or id)
+  if name and q ~= nil and class ~= nil and sub ~= nil and price ~= nil then
+    m={name=name,q=q,stack=maxStack or 1,equip=equip or "",icon=icon,
+       price=price,class=class,sub=sub,bind=bind}
+    db.cache[id]=m; waitData[id]=nil; retries[id]=nil
+    return m
+  end
+  local _,_,_,ie,ic,cl,sc
+  if instant then _,_,_,ie,ic,cl,sc=instant(id) end
+  waitData[id]=true
+  if C_Item and C_Item.RequestLoadItemDataByID and (not retries[id] or now()-retries[id]>5) then
+    retries[id]=now()
+    pcall(C_Item.RequestLoadItemDataByID,id)
+  end
+  return {name=name or ("Item "..id),q=q,stack=maxStack or 1,equip=equip or ie or "",
+    icon=icon or ic,price=price,class=class or cl,sub=sub or sc,bind=bind,temporary=true}
+end
+local function slot(b,s)
+  local id,n,lock,link,q,bound,quest
+  if C and C.GetContainerItemInfo then
+    local v=C.GetContainerItemInfo(b,s)
+    if v then id,n,lock,link,q,bound=v.itemID,v.stackCount,v.isLocked,v.hyperlink,v.quality,v.isBound end
+  else
+    local _,_,_,_,_,_,_,_,_,_,_
+    _,n,lock,q,_,_,link,_,_,id,bound=GetContainerItemInfo(b,s)
+  end
+  if not id and link then id=tonumber(link:match("item:(%d+)")) end
+  if not id then return {b=b,s=s,locked=lock,key="",sig="",n=0} end
+  if bound==nil and C_Item and C_Item.IsBound and ItemLocation and ItemLocation.CreateFromBagAndSlot then
+    local ok,v=pcall(C_Item.IsBound,ItemLocation:CreateFromBagAndSlot(b,s))
+    if ok then bound=v end
+  end
+  if C and C.GetContainerItemQuestInfo then
+    local ok,v=pcall(C.GetContainerItemQuestInfo,b,s)
+    quest=ok and type(v)=="table" and (v.isQuestItem or v.questID~=nil)
+  elseif GetContainerItemQuestInfo then
+    local ok,v=pcall(GetContainerItemQuestInfo,b,s); quest=ok and v
+  end
+  local m=meta(id,link)
+  if bound==nil then bound=(m.bind==1) end
+  -- Keep variant links distinct, and never merge bound and unbound stacks.
+  local variant=link and link:match("|H(item:[^|]+)|h") or ("item:"..id)
+  local key=variant..(bound and ":B" or ":U")
+  n=n or 1
+  return {b=b,s=s,id=id,n=n,locked=lock,link=link,q=q,bound=bound,quest=quest,
+    m=m,key=key,sig=key.."#"..n}
+end
+local function isGeneral(b)
+  if not num or num(b)==0 then return false end
+  if b==0 or not free then return true end
+  local _,family=free(b)
+  return family==nil or family==0
+end
+local function rescan(b)
+  local a={}
+  if isGeneral(b) then
+    for s=1,num(b) do a[s]=slot(b,s) end
+  end
+  index[b]=a
+end
+local function refreshProtected()
+  protected={[6948]=true}
+  local api=C_EquipmentSet
+  if api and api.GetEquipmentSetIDs and api.GetItemIDs then
+    local ids=api.GetEquipmentSetIDs() or {}
+    for _,setID in pairs(ids) do
+      local ok,items=pcall(api.GetItemIDs,setID)
+      if ok and type(items)=="table" then
+        for _,id in pairs(items) do
+          if type(id)=="number" and id>0 then protected[id]=true end
+        end
+      end
+    end
+  elseif GetNumEquipmentSets and GetEquipmentSetInfo and GetEquipmentSetItemIDs then
+    for i=1,GetNumEquipmentSets() do
+      local name=GetEquipmentSetInfo(i)
+      if name then
+        local ok,items=pcall(GetEquipmentSetItemIDs,name)
+        if ok and type(items)=="table" then
+          for _,id in pairs(items) do if type(id)=="number" and id>0 then protected[id]=true end end
+        end
+      end
+    end
+  end
+end
+-- Class/subclass IDs, not localized names. Unknown metadata stays safe.
+-- 1 auction, 2 vendor, 3 empty, 4 keep. All policy is pure and testable.
+local function policy(v, rules, keepProtected)
+  if not v.id then return 3,0,0 end
+  local m=v.m or {}; local cl,sc=m.class,m.sub or 0
+  local q=m.q; if q==nil then q=v.q end
+  local rule=rules[v.id]
+  local safe=v.quest or cl==12 or keepProtected[v.id]
+  local junk=q==0 and (m.price or 0)>0
+  local cat=90
+  if cl==2 or cl==4 then cat=10
+  elseif cl==0 then
+    -- potions/elixirs/flasks, food/drink, bandages, other consumables
+    if sc==1 or sc==2 or sc==3 then cat=20
+    elseif sc==5 then cat=30
+    elseif sc==7 then cat=40
+    else cat=45 end
+  elseif cl==7 or cl==5 or cl==3 then cat=50
+  elseif cl==9 then cat=60
+  elseif cl==12 or v.quest then cat=70
+  elseif cl==15 then cat=80
+  elseif cl==1 then cat=85 end
+  if safe or rule=="keep" then return 4,cat,sc end
+  if junk then return 2,cat,sc end
+  if m.temporary and (cl==nil or q==nil) then return 4,cat,sc end
+  if rule=="sell" then
+    if v.bound or m.bind==1 then
+      if (m.price or 0)>0 then return 2,cat,sc end
+      return 4,cat,sc
+    end
+    return 1,cat,sc
+  end
+  if v.bound or m.bind==1 or cl==0 or cl==1 or cl==15 or cl==13 or cl==17 then
+    return 4,cat,sc
+  end
+  if cl==2 or cl==4 or cl==7 or cl==5 or cl==3 or cl==9 then return 1,cat,sc end
+  -- Uncategorized items are kept, not silently marked as disposable.
+  return 4,cat,sc
+end
+S.Policy=policy
+local function bagFrame()
+  for i=1,12 do
+    local f=_G["BagnonInventory"..i]
+    if f and (not f.id or f.id=="inventory") then return f end
+  end
+end
+S.BagFrame=bagFrame
+local function order()
+  local out, bags, seen={}, {}, {}
+  local f=bagFrame()
+  local profile=f and f.profile
+  local group=f and f.ItemGroup
+  if group and group.bags then
+    for _,proxy in ipairs(group.bags) do
+      local b=proxy.id
+      if type(b)=="number" and b>=0 and b<=4 and not seen[b] then
+        bags[#bags+1]=b; seen[b]=true
+      end
+    end
+  end
+  for b=0,4 do if not seen[b] then bags[#bags+1]=b end end
+  local rb=profile and profile.reverseBags
+  local rs=profile and profile.reverseSlots
+  for k=rb and #bags or 1,rb and 1 or #bags,rb and -1 or 1 do
+    local a=index[bags[k]] or {}
+    for j=rs and #a or 1,rs and 1 or #a,rs and -1 or 1 do out[#out+1]=a[j] end
+  end
+  if db.reverse then
+    for i=1,math.floor(#out/2) do out[i],out[#out-i+1]=out[#out-i+1],out[i] end
+  end
+  return out
+end
+local function decorate(v)
+  v.section,v.category,v.sub=policy(v,db.rules,protected)
+  v.name=v.m and v.m.name or ""
+  v.class=v.m and v.m.class or 99
+  v.equip=v.m and v.m.equip or ""
+  return v
+end
+local function less(a,b)
+  if a.section~=b.section then return a.section<b.section end
+  if a.category~=b.category then return a.category<b.category end
+  if a.class~=b.class then return a.class<b.class end
+  if a.sub~=b.sub then return a.sub<b.sub end
+  if a.equip~=b.equip then return a.equip<b.equip end
+  if a.name~=b.name then return a.name<b.name end
+  if a.key~=b.key then return a.key<b.key end
+  return a.n>b.n
+end
+S.Less=less
+local function stackMove(a)
+  local partial={}
+  for _,v in ipairs(a) do
+    if v.id and not v.m.temporary and v.m.stack>1 and v.n<v.m.stack then
+      local p=partial[v.key]
+      if p then
+        -- Prefer filling the earlier stack, preserving complete stack counts.
+        return v,p,math.min(v.n,p.m.stack-p.n)
+      end
+      partial[v.key]=v
+    end
+  end
+end
+S.StackMove=stackMove
+local function desired(a)
+  local d={}
+  for i,v in ipairs(a) do d[i]=decorate(v) end
+  table.sort(d,less)
+  local keys={}
+  for i,v in ipairs(d) do keys[i]=v.sig end
+  return keys
+end
+local function findMove(a,d)
+  -- One direct swap for each out-of-place slot; no bubble sorting.
+  local positions={}
+  for i,v in ipairs(a) do
+    if v.sig~=d[i] then
+      local p=positions[v.sig] or {}; positions[v.sig]=p; p[#p+1]=i
+    end
+  end
+  for i,v in ipairs(a) do
+    if v.sig~=d[i] then
+      local p=positions[d[i]]
+      if p then
+        for _,j in ipairs(p) do if j~=i and d[j]==v.sig then return v,a[j] end end
+        for _,j in ipairs(p) do if j~=i then return v,a[j] end end
+      end
+      return nil,nil,"Inventory changed while planning"
+    end
+  end
+end
+S.FindMove=findMove
+local function signature(key,n) return n>0 and (key.."#"..n) or "" end
+local function suspend(msg)
+  pending=nil; plan=nil; requested=false; halted=true
+  last=msg
+  say(msg.."  /ss sort to retry.")
+end
+local pump
+local function schedule(delay)
+  if not db or queued or halted or not requested then return end
+  queued=true
+  timer(delay or 0,function() queued=false; pump() end)
+end
+local function move(p,q,merge)
+  if blocked() then return false end
+  local a,b=slot(p.b,p.s),slot(q.b,q.s)
+  if a.sig~=p.sig or b.sig~=q.sig then
+    dirty[p.b]=true; dirty[q.b]=true; plan=nil; schedule(.03); return false
+  end
+  if a.locked or b.locked then
+    if not S.lockSince then S.lockSince=now() end
+    if now()-S.lockSince>2 then suspend("Items stayed locked; sorting stopped.") else schedule(.08) end
+    return false
+  end
+  S.lockSince=nil
+  if not a.id then a,b=b,a end
+  if not a.id then return false end
+  if a.key==b.key and not merge then
+    -- Two equal item stacks of different sizes can merge rather than swap.
+    -- Their relative ordering is not worth a risky split; accept this layout.
+    return nil
+  end
+  local e1,e2
+  if merge then
+    e1=signature(a.key,a.n-merge); e2=signature(b.key,b.n+merge)
+  else e1,e2=b.sig,a.sig end
+  local ok,err=pcall(pickup,a.b,a.s)
+  if not ok or GetCursorInfo()~="item" then
+    suspend("Client refused pickup; no further moves attempted.")
+    return false
+  end
+  ok,err=pcall(pickup,b.b,b.s)
+  -- The swapped item, or leftover partial stack, goes back into the source.
+  if GetCursorInfo()=="item" then pcall(pickup,a.b,a.s) end
+  if GetCursorInfo()=="item" then
+    -- ClearCursor returns a picked-up bag item to its original location.
+    pcall(ClearCursor)
+    suspend("Move interrupted; check your cursor and bags.")
+    return false
+  end
+  if not ok then suspend("Client refused destination; sorting stopped."); return false end
+  pending={a=a,b=b,e1=e1,e2=e2,at=now(),merge=merge}
+  dirty[a.b]=true; dirty[b.b]=true
+  schedule(.03)
+  return true
+end
+pump=function()
+  if halted or not requested then return end
+  if blocked() then last="Waiting for combat, cursor or interaction"; return end
+  -- On inventory events only dirty bags are read. The cached index is the
+  -- authoritative planning snapshot; the two moved slots are revalidated.
+  local changed=false
+  for b in pairs(dirty) do
+    local old=index[b] or {}
+    rescan(b)
+    local new=index[b]
+    if #old~=#new then changed=true end
+    for s,v in ipairs(new) do
+      local before=old[s]
+      if not before or before.sig~=v.sig or before.quest~=v.quest then
+        if not pending or not ((b==pending.a.b and s==pending.a.s) or
+            (b==pending.b.b and s==pending.b.s)) then changed=true end
+      end
+    end
+    dirty[b]=nil
+  end
+  if changed then plan=nil end
+  if pending then
+    local a=index[pending.a.b] and index[pending.a.b][pending.a.s]
+    local b=index[pending.b.b] and index[pending.b.b][pending.b.s]
+    if a and b and a.sig==pending.e1 and b.sig==pending.e2 then
+      if pending.merge then plan=nil end
+      pending=nil
+    elseif now()-pending.at>1.5 then
+      suspend("Move was not confirmed by the client; sorting stopped.")
+      return
+    else
+      dirty[pending.a.b]=true; dirty[pending.b.b]=true
+      schedule(.07); return
+    end
+  end
+  local a=order()
+  if #a==0 then requested=false; last="No general bag slots"; return end
+  if not plan then
+    local p,q,n=stackMove(a)
+    if p then move(p,q,n); return end
+    plan=desired(a)
+  end
+  local p,q,err=findMove(a,plan)
+  if err then plan=nil; allDirty(); schedule(.04); return end
+  if not p then requested=false; plan=nil; last="Sorted"; return end
+  local result=move(p,q)
+  if result==nil then
+    -- Identical item variants with distinct stack sizes may not be swapped
+    -- by the client. Reconcile the equivalent target slots without moving.
+    local i,j
+    for k,v in ipairs(a) do if v==p then i=k elseif v==q then j=k end end
+    if i and j then plan[i],plan[j]=plan[j],plan[i]; schedule(0)
+    else suspend("Unable to reconcile stack order.") end
+  end
+end
+function S.Request(full,manual)
+  if not db then return end
+  if manual then halted=false; S.lockSince=nil end
+  if halted then return end
+  if full then allDirty(); plan=nil end
+  requested=true; schedule(0)
+end
+function S.SetRule(id,rule)
+  id=tonumber(id); if not id or id<=0 then return end
+  if rule=="keep" or rule=="sell" then db.rules[id]=rule else db.rules[id]=nil end
+  plan=nil
+  if S.RefreshUI then S.RefreshUI() end
+  -- Reclassification uses the same engine even with auto placement disabled.
+  S.Request(false,true)
+end
+function S.SetAuto(value)
+  db.auto=value and true or false
+  if db.auto then S.Request(true,true) end
+end
+function S.GetDB() return db end
+function S.Status() return last,halted,requested end
+function S.Reverse()
+  db.reverse=not db.reverse; S.Request(true,true)
+  say("Bag traversal "..(db.reverse and "reversed." or "normal."))
+end
+local function attach()
+  if S.Attach then S.Attach() end
+end
+local function login()
+  SmartSortDB=type(SmartSortDB)=="table" and SmartSortDB or {}
+  db=SmartSortDB
+  db.rules=type(db.rules)=="table" and db.rules or {}
+  if db.auto==nil then db.auto=true end
+  local build=select(2,GetBuildInfo())
+  if db.cacheSchema~=2 or db.cacheBuild~=build or type(db.cache)~="table" then
+    db.cache={}; db.cacheSchema=2; db.cacheBuild=build
+  end
+  refreshProtected(); allDirty()
+  -- Prime index, without moving the inventory until login is settled.
+  for b=0,4 do rescan(b); dirty[b]=nil end
+  SLASH_SMARTSORT1="/ss"
+  SlashCmdList.SMARTSORT=function(msg)
+    msg=(msg or ""):lower():match("^%s*(.-)%s*$")
+    if msg=="sort" then S.Request(true,true)
+    elseif msg=="reverse" then S.Reverse()
+    elseif msg=="status" then
+      local n=0; for _ in pairs(db.cache) do n=n+1 end
+      say(last.."; cached item types: "..n.."; auto: "..tostring(db.auto))
+    elseif msg=="stop" then halted=true; requested=false; plan=nil; pending=nil; say("Stopped.")
+    elseif S.Toggle then S.Toggle() end
+  end
+  for _,fn in ipairs({"ToggleAllBags","ToggleBackpack","OpenAllBags","OpenBackpack"}) do
+    if type(_G[fn])=="function" and hooksecurefunc then hooksecurefunc(fn,function() timer(0,attach) end) end
+  end
+  attach(); timer(.5,attach); timer(2,attach)
+  if db.auto then timer(.5,function() if db.auto then S.Request(true,false) end end) end
+end
+local starts={MERCHANT_SHOW="merchant",BANKFRAME_OPENED="bank",TRADE_SHOW="trade",MAIL_SHOW="mail",AUCTION_HOUSE_SHOW="auction"}
+local ends={MERCHANT_CLOSED="merchant",BANKFRAME_CLOSED="bank",TRADE_CLOSED="trade",MAIL_CLOSED="mail",AUCTION_HOUSE_CLOSED="auction"}
+local events={"PLAYER_LOGIN","BAG_UPDATE","BAG_UPDATE_DELAYED","ITEM_LOCK_CHANGED",
+  "CURSOR_UPDATE","PLAYER_REGEN_ENABLED","GET_ITEM_INFO_RECEIVED","ITEM_DATA_LOAD_RESULT",
+  "EQUIPMENT_SETS_CHANGED","BAG_OPEN","ADDON_LOADED",
+  "MERCHANT_SHOW","MERCHANT_CLOSED","BANKFRAME_OPENED","BANKFRAME_CLOSED",
+  "TRADE_SHOW","TRADE_CLOSED","MAIL_SHOW","MAIL_CLOSED","AUCTION_HOUSE_SHOW","AUCTION_HOUSE_CLOSED"}
+for _,event in ipairs(events) do pcall(frame.RegisterEvent,frame,event) end
+frame:SetScript("OnEvent",function(_,event,arg,success)
+  if event=="PLAYER_LOGIN" then login(); return end
+  if not db then return end
+  if event=="BAG_UPDATE" then
+    if type(arg)=="number" and arg>=0 and arg<=4 then
+      dirty[arg]=true
+      if db.auto and not halted then requested=true end
+      schedule(.02)
+    end
+  elseif event=="BAG_UPDATE_DELAYED" then
+    if db.auto and next(dirty) and not halted then requested=true end
+    schedule(0); attach()
+  elseif event=="GET_ITEM_INFO_RECEIVED" or event=="ITEM_DATA_LOAD_RESULT" then
+    if waitData[arg] and success~=false then
+      db.cache[arg]=nil
+      for b,a in pairs(index) do for _,v in ipairs(a) do if v.id==arg then dirty[b]=true; break end end end
+      plan=nil
+      if db.auto and not halted then requested=true end
+      schedule(0)
+    end
+    if S.RefreshUI then S.RefreshUI() end
+  elseif event=="EQUIPMENT_SETS_CHANGED" then
+    refreshProtected(); plan=nil; if db.auto then S.Request(false,false) end
+  elseif starts[event] then busy[starts[event]]=true
+  elseif ends[event] then busy[ends[event]]=nil; schedule(0)
+  elseif event=="PLAYER_REGEN_ENABLED" or event=="CURSOR_UPDATE" or event=="ITEM_LOCK_CHANGED" then
+    schedule(0)
+  elseif event=="BAG_OPEN" or event=="ADDON_LOADED" then timer(0,attach) end
+end)

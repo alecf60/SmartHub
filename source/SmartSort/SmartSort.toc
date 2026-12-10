@@ -1,0 +1,8 @@
+## Interface: 16001
+## Title: |cff55ff55SmartSort|r
+## Notes: Automatic inventory classification and Bagnon sorting
+## Version: 1.1.0
+## OptionalDeps: Bagnon, BagBrother
+## SavedVariables: SmartSortDB
+SmartSort.lua
+Settings.lua
