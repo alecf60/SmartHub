@@ -1,0 +1,1 @@
+1.2.4: checked unchanged inventory policy and quest family functions, explicit bank button target, diagnostic command, ZIP entry checksums and remote checksum. Bank API availability, full-bank physical swaps and runtime behavior on the Forever client remain unverified. Bank storage grouping now prioritizes type rather than Keep/Sell disposition for non-junk items.
