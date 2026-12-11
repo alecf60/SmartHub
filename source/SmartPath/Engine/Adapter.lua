@@ -104,7 +104,7 @@ local function travelOptions(db,a)
     local flags=db.personalTravel or {}
     local class=select(2,UnitClass('player'))
     local function add(id,label,map,x,y,cast,wait,bind,actual,learned)
-        if wait==nil or wait>1.5 or not map or not x or not y then return end
+        if type(wait)~='number' or wait>1.5 or not map or not x or not y then return end
         if a.c==map and (a.a-x)^2+(a.b-y)^2<100^2 then return end
         local v={spell=id,actual=actual or id,label=label,map=map,x=x,y=y,cast=cast,bind=bind or nil,learned=learned}
         list[#list+1]=v; ready[#list]=ns.NowMs()+wait*1000
@@ -123,7 +123,7 @@ local function travelOptions(db,a)
         end
     end
     local home=db.travelHome
-    if home and home.name==bindName() then
+    if home and home.owner==UnitGUID('player') and home.name==bindName() then
         if flags.hearth~=false and count(6948)>0 then add(8690,'Hearthstone: '..home.name,home.map,home.x,home.y,10000,cooldown(6948,true),true,8690,true) end
         if class=='SHAMAN' and flags.astral~=false and usable(556) then add(556,'Astral Recall: '..home.name,home.map,home.x,home.y,10000,cooldown(556),true,556,true) end
     end
@@ -141,7 +141,7 @@ end
 function Adapter.RecordArrival(db,id,p)
     if not p then return end
     if id==8690 or id==556 then
-        local n=bindName(); if n then db.travelHome={name=n,map=p.c,x=p.a,y=p.b} end
+        local n=bindName(); if n then db.travelHome={name=n,owner=UnitGUID('player'),map=p.c,x=p.a,y=p.b} end
         return
     end
     for _,d in ipairs(spellDefs) do
@@ -212,20 +212,20 @@ function Adapter.Plan(a,b,db,callback)
             if cancelled then return end
             if not plan then done(nil,err or 'No available route'); return end
             local queue={}
-            local travelled=false
+            local travelled=false; local personallyTeleported=false
             for _,leg in ipairs(plan.legs) do
                 if leg.mode=='walk' then
                     local k=key(leg.from,leg.to)
                     if not probes[k] then
                         -- Do not block the first actionable departure on remote terrain decoding.
                         -- The graph already supplies an estimated cost; validate locally after travel.
-                        if travelled and leg.to.kind=='goal' and (a.map~=b.map or leg.from.kind=='teleport') then
+                        if personallyTeleported or (travelled and leg.to.kind=='goal' and a.map~=b.map) then
                             probes[k]={remote=true}
                         else
                             queue[#queue+1]={leg=leg,k=k}
                         end
                     end
-                else travelled=true end
+                else travelled=true; if leg.mode=='teleport' then personallyTeleported=true end end
             end
             if #queue==0 then publish(plan); return end
             local index=1; local replan=false

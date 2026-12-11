@@ -6,7 +6,7 @@ local backendCache,backendPending={},{}
 local routeReason,selectedQuestID
 local direction
 local routeRevision
-local travelSignature,travelCast,travelStarted,travelOrigin
+local travelSignature,travelCast,travelStarted,travelOrigin,travelLoading
 local travelChecks={}
 local function targetKey(b) return string.format('%s:%.5f:%.5f',b.map,b.x,b.y) end
 local function backend() return ns.SmartPathEngine end
@@ -340,7 +340,7 @@ local function refreshTravelSettings()
 end
 local help=settings:CreateFontString(nil,'OVERLAY','GameFontHighlightSmall'); help:SetPoint('BOTTOMLEFT',20,20); help:SetWidth(320); help:SetJustifyH('LEFT'); help:SetText('Select every available travel method. Flight unlocks are learned when you open a flight master. /sp clear stops navigation.')
 SLASH_SMARTPATH1='/sp'; SLASH_SMARTPATH2='/smartpath'; SlashCmdList.SMARTPATH=function(msg) if msg=='clear' then clear(); return end if msg=='status' then say(route and ('Estimated '..timefmt(route.eta)) or 'No route'); return end for i,v in ipairs(methods) do checks[i]:SetChecked(db[v[1]]) end lock:SetChecked(db.arrowLocked and true or false); refreshTravelSettings(); settings:SetShown(not settings:IsShown()) end
-f:RegisterEvent('ADDON_LOADED'); f:RegisterEvent('PLAYER_LOGIN'); f:RegisterEvent('USER_WAYPOINT_UPDATED'); f:RegisterEvent('SUPER_TRACKING_CHANGED'); f:RegisterEvent('TAXIMAP_OPENED'); f:RegisterEvent('UNIT_SPELLCAST_SUCCEEDED'); f:RegisterEvent('PLAYER_ENTERING_WORLD'); f:RegisterEvent('HEARTHSTONE_BOUND')
+f:RegisterEvent('ADDON_LOADED'); f:RegisterEvent('PLAYER_LOGIN'); f:RegisterEvent('USER_WAYPOINT_UPDATED'); f:RegisterEvent('SUPER_TRACKING_CHANGED'); f:RegisterEvent('TAXIMAP_OPENED'); f:RegisterEvent('UNIT_SPELLCAST_SUCCEEDED'); f:RegisterEvent('PLAYER_ENTERING_WORLD'); pcall(f.RegisterEvent,f,'HEARTHSTONE_BOUND')
 f:SetScript('OnEvent',function(_,e,arg,...)
     if e=='ADDON_LOADED' and arg=='SmartPath' then
         SmartPathDB=SmartPathDB or {}; db=SmartPathDB
@@ -352,10 +352,11 @@ f:SetScript('OnEvent',function(_,e,arg,...)
     elseif e=='UNIT_SPELLCAST_SUCCEEDED' and db and arg=='player' then
         -- Event carries unit, cast GUID, spell ID. Captured below by vararg handler.
         local id=select(2,...)
-        if backend().IsTravelSpell(id) then travelCast=id; travelStarted=GetTime(); travelOrigin=player() end
+        if backend().IsTravelSpell(id) then travelCast=id; travelStarted=GetTime(); travelOrigin=player(); travelLoading=false end
     elseif e=='HEARTHSTONE_BOUND' and db then
         db.travelHome=nil; revision=revision+1
     elseif e=='PLAYER_ENTERING_WORLD' and db then
+        if travelCast then travelLoading=true end
         revision=revision+1
         if target then route=nil; transportWait=nil end
     elseif e=='PLAYER_LOGIN' and db then
@@ -404,10 +405,10 @@ f:SetScript('OnUpdate',function(_,dt)
     local taxi=UnitOnTaxi('player')
     if not taxi and onTaxi then revision=revision+1; route=nil; animP=nil; animQ=nil; if target then route=plan(player(),target) end end
     onTaxi=taxi
-    local current=player()
+    local current=(target or travelCast) and player()
     if travelCast and current then
         local moved=travelOrigin and (current.c~=travelOrigin.c or dist(current,travelOrigin)>300)
-        if moved and GetTime()-travelStarted<60 then
+        if travelLoading and (moved or travelCast==8690 or travelCast==556) and GetTime()-travelStarted<60 then
             backend().RecordArrival(db,travelCast,current); travelCast=nil; revision=revision+1; transportWait=nil; route=nil
         elseif GetTime()-travelStarted>60 then travelCast=nil end
     end
