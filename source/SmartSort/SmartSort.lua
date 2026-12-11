@@ -16,7 +16,7 @@ local bankOpen, bankRequested, scope = false, false, "inventory"
 local questIDs = {}
 local inventoryRequested=false
 local bankMain= BANK_CONTAINER or -1
-local firstBank=(NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4)+1
+local firstBank=(NUM_BAG_SLOTS or 4)+1
 local lastBank=firstBank+(NUM_BANKBAGSLOTS or 7)-1
 local function isBank(b) return type(b)=="number" and (b==bankMain or (b>=firstBank and b<=lastBank)) end
 local function inScope(b) return scope=="bank" and isBank(b) or scope=="inventory" and b>=0 and b<=4 end
@@ -37,6 +37,7 @@ local function meta(id, link)
   local m = db.cache[id]
   if m then return m end
   local name,_,q,_,_,_,_,maxStack,equip,icon,price,class,sub,bind = itemInfo(id)
+  if not name and link then name,_,q,_,_,_,_,maxStack,equip,icon,price,class,sub,bind=itemInfo(link) end
   if name and q ~= nil and class ~= nil and sub ~= nil and price ~= nil then
     m={name=name,q=q,stack=maxStack or 1,equip=equip or "",icon=icon,
        price=price,class=class,sub=sub,bind=bind}
@@ -87,7 +88,7 @@ local function slot(b,s)
   local m=meta(id,link)
   if bound==nil then bound=(m.bind==1) end
   -- Quest identity comes from the item class even when per-slot quest flags differ.
-  if m.class==12 or quest then questIDs[id]=true end
+  if (m.class==12 or quest) and not questIDs[id] then questIDs[id]=true; plan=nil end
   quest=questIDs[id] or false
   -- Keep variant links distinct, and never merge bound and unbound stacks.
   local variant=link and link:match("|H(item:[^|]+)|h") or ("item:"..id)
@@ -307,11 +308,7 @@ local function move(p,q,merge)
   S.lockSince=nil
   if not a.id then a,b=b,a end
   if not a.id then return false end
-  if a.key==b.key and not merge then
-    -- Two equal item stacks of different sizes can merge rather than swap.
-    -- Their relative ordering is not worth a risky split; accept this layout.
-    return nil
-  end
+  if a.key==b.key and not merge then plan=nil; schedule(0); return false end
   local e1,e2
   if merge then
     e1=signature(a.key,a.n-merge); e2=signature(b.key,b.n+merge)
@@ -351,7 +348,7 @@ pump=function()
     if #old~=#new then changed=true end
     for s,v in ipairs(new) do
       local before=old[s]
-      if not before or before.sig~=v.sig or before.quest~=v.quest or before.m~=v.m then
+      if not before or before.sig~=v.sig or before.quest~=v.quest or (before.m and before.m.temporary)~=(v.m and v.m.temporary) then
         if not pending or not ((b==pending.a.b and s==pending.a.s) or
             (b==pending.b.b and s==pending.b.s)) then changed=true end
       end
@@ -394,15 +391,7 @@ pump=function()
     end
     return
   end
-  local result=move(p,q)
-  if result==nil then
-    -- Identical item variants with distinct stack sizes may not be swapped
-    -- by the client. Reconcile the equivalent target slots without moving.
-    local i,j
-    for k,v in ipairs(a) do if v==p then i=k elseif v==q then j=k end end
-    if i and j then plan[i],plan[j]=plan[j],plan[i]; schedule(0)
-    else suspend("Unable to reconcile stack order.") end
-  end
+  move(p,q)
 end
 function S.Request(full,manual,target)
   if not db then return end
@@ -510,7 +499,7 @@ frame:SetScript("OnEvent",function(_,event,arg,success)
     if scope=="bank" then scope="inventory"; pending=nil; plan=nil; requested=false; if db.auto or inventoryRequested then inventoryRequested=false; S.Request(true,false,"inventory") end end
   elseif event=="PLAYERBANKSLOTS_CHANGED" or event=="PLAYERBANKBAGSLOTS_CHANGED" then
     if bankOpen and db.auto then
-      if type(arg)=="number" and event=="PLAYERBANKSLOTS_CHANGED" then dirty[bankMain]=true; S.Request(false,false,"bank")
+      if event=="PLAYERBANKSLOTS_CHANGED" then dirty[bankMain]=true; S.Request(false,false,"bank")
       else S.Request(true,false,"bank") end
     end
   elseif event=="MAIL_INBOX_UPDATE" or event=="MAIL_CLOSED" then
