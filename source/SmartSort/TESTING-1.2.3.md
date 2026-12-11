@@ -1,0 +1,1 @@
+1.2.3: verified source presence of move verification and quest-family grouping, unchanged Settings.lua, archive member checksums and remote checksum. Live Lua execution and successful movement on Forever remain unverified. The exact reason the client did not acknowledge the previous move remains uncertain.

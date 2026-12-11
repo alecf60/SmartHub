@@ -24,9 +24,9 @@
     ]
   },
   "SmartSort": {
-    "version": "1.2.2",
-    "path": "releases/SmartSort-1.2.2.zip",
-    "sha256": "3929f2ddfde75ab707ac9cd0e7d3b168aeb25f205f8964e7eb2f10fc2c8b90a0",
+    "version": "1.2.3",
+    "path": "releases/SmartSort-1.2.3.zip",
+    "sha256": "a08d43ce6355ada7e1c51fff9c33ed442fef500e98dd256ae9548262471e4c57",
     "icon": {
       "path": "icons/SmartSort.png",
       "sha256": "0e16eec8f14ab77c9502ec1ba7c046bd60bdecedf03ec5646ed18cbc3f20515e"
