@@ -1,0 +1,1 @@
+Known inn aliases and coordinates from Forever Quest Log (Stormwind, Ironforge, Darnassus, Undercity, Duskwood, Wetlands, Westfall, Hillsbrad zone pages). Classic map IDs from installed Zones.lua. Exact learned arrival preferred, unknown inns require binding or manual use. Item cooldown API fallback. /sp home diagnostic. Patch hashes verified; live game runtime not tested.

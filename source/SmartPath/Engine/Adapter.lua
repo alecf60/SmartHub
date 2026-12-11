@@ -83,9 +83,17 @@ local function count(id)
     local ok,n=pcall(fn,id); return ok and tonumber(n) or 0
 end
 local function cooldown(id,item)
-    local fn=item and ((C_Container and C_Container.GetItemCooldown) or GetItemCooldown) or ((C_Spell and C_Spell.GetSpellCooldown) or GetSpellCooldown)
-    if not fn then return nil end
-    local ok,a,b,c=pcall(fn,id); if not ok then return nil end
+    local fns
+    if item then fns={(C_Container and C_Container.GetItemCooldown) or false,GetItemCooldown or false}
+    else fns={(C_Spell and C_Spell.GetSpellCooldown) or false,GetSpellCooldown or false} end
+    local ok,a,b,c
+    for _,fn in ipairs(fns) do
+        if fn then
+            ok,a,b,c=pcall(fn,id)
+            if ok and (type(a)=='table' or type(a)=='number') then break end
+        end
+    end
+    if not ok then return nil end
     if type(a)=='table' then c=a.isEnabled; b=a.duration; a=a.startTime end
     if c==0 or c==false or type(a)~='number' or type(b)~='number' then return nil end
     return math.max(0,a+b-GetTime())
@@ -98,6 +106,48 @@ local function usable(id,reagent)
     return true
 end
 local function bindName() return GetBindLocation and GetBindLocation() or nil end
+-- Forever's Classic map IDs and verified innkeeper coordinates.
+-- The innkeeper location is an estimate of the actual bind arrival, replaced by observation.
+local innRows={
+ {1453,60.4,75.3,'Stormwind City','Stormwind','Trade District','The Gilded Rose','Gilded Rose'},
+ {1455,18.1,51.5,'Ironforge','The Commons','Stonefire Tavern'},
+ {1457,67.4,15.7,'Darnassus',"Craftsmen's Terrace"},
+ {1458,67.7,37.9,'Undercity','Trade Quarter'},
+ {1431,73.5,46.8,'Darkshire','Scarlet Raven Tavern'},
+ {1437,10.7,61.0,'Menethil Harbor','Deepwater Tavern'},
+ {1436,52.9,53.7,'Sentinel Hill'},
+ {1424,50.6,57.1,'Southshore'},
+}
+local function normalize(s)
+    return type(s)=='string' and s:lower():gsub("^%s+",""):gsub("%s+$","") or ''
+end
+local function inferHome(n)
+    local key=normalize(n)
+    if key=='' then return end
+    for _,row in ipairs(innRows) do
+        for i=4,#row do
+            if normalize(row[i])==key then
+                local ok,map,p=pcall(function() return C_Map.GetWorldPosFromMapPos(row[1],CreateVector2D(row[2]/100,row[3]/100)) end)
+                if ok and map and p then
+                    local x,y
+                    if p.GetXY then x,y=p:GetXY() else x,y=p.x,p.y end
+                    if type(x)=='number' and type(y)=='number' then return {name=n,map=map,x=x,y=y,estimated=true} end
+                end
+            end
+        end
+    end
+end
+local function resolveHome(db)
+    local n=bindName(); if not n or n=='' then return end
+    local home=db.travelHome
+    if home and home.owner==UnitGUID('player') and home.name==n and type(home.map)=='number' and type(home.x)=='number' and type(home.y)=='number' then return home end
+    return inferHome(n)
+end
+Adapter.ResolveHome=resolveHome
+function Adapter.RecordBind(db,p)
+    local n=bindName()
+    if p and n and n~='' then db.travelHome={name=n,owner=UnitGUID('player'),map=p.c,x=p.a,y=p.b,estimated=true} end
+end
 local cachedKey,cachedTeleports
 local function travelOptions(db,a)
     local list,ready,keys={},{},{}
@@ -122,14 +172,18 @@ local function travelOptions(db,a)
             elseif wait then add(id,label,map,x,y,10000,wait,false,id,recorded~=nil) end
         end
     end
-    local home=db.travelHome
-    if home and home.owner==UnitGUID('player') and home.name==bindName() then
-        if flags.hearth~=false and count(6948)>0 then add(8690,'Hearthstone: '..home.name,home.map,home.x,home.y,10000,cooldown(6948,true),true,8690,true) end
-        if class=='SHAMAN' and flags.astral~=false and usable(556) then add(556,'Astral Recall: '..home.name,home.map,home.x,home.y,10000,cooldown(556),true,556,true) end
+    local home=resolveHome(db)
+    if home then
+        if flags.hearth~=false and count(6948)>0 then add(8690,'Hearthstone: '..home.name,home.map,home.x,home.y,10000,cooldown(6948,true),true,8690,not home.estimated) end
+        if class=='SHAMAN' and flags.astral~=false and usable(556) then add(556,'Astral Recall: '..home.name,home.map,home.x,home.y,10000,cooldown(556),true,556,not home.estimated) end
     end
     local key=table.concat(keys,'|')
     if cachedKey~=key then cachedKey=key; cachedTeleports=list end
     return cachedTeleports,ready,key
+end
+function Adapter.HomeStatus(db)
+    local h=resolveHome(db); local n=bindName() or 'unknown'; local wait=cooldown(6948,true)
+    return n..'; '..(h and (h.estimated and 'estimated inn location' or 'learned arrival') or 'unrecognized bind')..'; '..(wait and (math.floor(wait)..'s cooldown') or 'cooldown unavailable')..'; item count '..count(6948)
 end
 function Adapter.TravelSignature(db,a)
     if not a then return '' end
