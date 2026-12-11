@@ -1,4 +1,4 @@
--- SmartSort 1.2.1: deterministic inventory policy, no vendor actions.
+-- SmartSort 1.2.2: deterministic inventory policy, no vendor actions.
 local _, S = ...
 S = S or {}
 local C = C_Container
@@ -127,7 +127,8 @@ local function slot(b,s)
     if ok then bound=v end
   end
   local m=meta(id,link)
-  quest=questIDs[id] or m.class==12 or m.bind==4 or questAPI(b,s,id)
+  quest=questIDs[id] or m.class==12 or m.bind==4
+  if not quest then local ok,v=pcall(questAPI,b,s,id); quest=ok and v or false end
   if not quest then local ok,v=pcall(questTooltip,id,link,b,s); quest=ok and v or false; if not ok and tooltip then tooltip:Hide() end end
   if bound==nil then bound=(m.bind==1) end
   -- Quest identity comes from the item class even when per-slot quest flags differ.
@@ -256,19 +257,6 @@ local function order()
   for k=rb and #bags or 1,rb and 1 or #bags,rb and -1 or 1 do
     local a=index[bags[k]] or {}
     for j=rs and #a or 1,rs and 1 or #a,rs and -1 or 1 do out[#out+1]=a[j] end
-  end
-  -- Prefer Bagnon's actual grid order when it exposes a complete view.
-  if type(group)=="table" and type(group.buttons)=="table" then
-    local visible, seenSlots={},{}
-    for _,btn in ipairs(group.buttons) do
-      if btn.GetBag and btn.GetID then
-        local b,s=btn:GetBag(),btn:GetID()
-        local v=index[b] and index[b][s]
-        local k=tostring(b)..":"..tostring(s)
-        if v and inScope(b) and not seenSlots[k] then visible[#visible+1]=v; seenSlots[k]=true end
-      end
-    end
-    if #visible==#out then out=visible end
   end
   if (scope=="bank" and db.bankReverse) or (scope=="inventory" and db.reverse) then
     for i=1,math.floor(#out/2) do out[i],out[#out-i+1]=out[#out-i+1],out[i] end
@@ -451,7 +439,8 @@ pump=function()
   local p,q,err=findMove(a,plan)
   if err then plan=nil; allDirty(); schedule(.04); return end
   if not p then
-    requested=false; plan=nil; last="Sorted"
+    local n,q=0,0; for _,v in ipairs(a) do if v.id then n=n+1; if v.quest then q=q+1 end end end
+    requested=false; plan=nil; last=("Sorted (%s: %d items, %d quest, %d slots)"):format(scope,n,q,#a)
     if scope=="inventory" and bankOpen and bankRequested then
       bankRequested=false; scope="bank"; allDirty(); requested=true; schedule(0)
     elseif scope=="bank" then
@@ -492,6 +481,7 @@ function S.SetAuto(value)
   db.auto=value and true or false
   if db.auto then S.Request(true,true,"inventory"); if bankOpen then S.Request(true,true,"bank") end
   else requested=false; bankRequested=false; inventoryRequested=false; plan=nil; pending=nil; scope="inventory"; last="Auto placement disabled" end
+  if S.RefreshUI then S.RefreshUI() end
 end
 function S.RetryItem(id)
   local found,link=false,nil
@@ -523,8 +513,8 @@ local function login()
   db.rules=type(db.rules)=="table" and db.rules or {}
   if db.auto==nil then db.auto=true end
   local build=select(2,GetBuildInfo())
-  if db.cacheSchema~=4 or db.cacheBuild~=build or type(db.cache)~="table" then
-    db.cache={}; db.cacheSchema=4; db.cacheBuild=build
+  if db.cacheSchema~=5 or db.cacheBuild~=build or type(db.cache)~="table" then
+    db.cache={}; db.cacheSchema=5; db.cacheBuild=build
   end
   refreshProtected(); allDirty()
   -- Prime index, without moving the inventory until login is settled.
@@ -536,6 +526,8 @@ local function login()
     elseif msg=="bank" then S.Request(true,true,"bank")
     elseif msg=="reversebank" then db.bankReverse=not db.bankReverse; S.Request(true,true,"bank")
     elseif msg=="reverse" then S.Reverse()
+    elseif msg=="layout" then
+      local a=order(); for i,v in ipairs(a) do local x=decorate(v); print(("%d %d:%d %s section=%d category=%d quest=%s"):format(i,x.b,x.s,x.name,x.section,x.category,tostring(x.quest))) end
     elseif msg=="inspect" then
       local f=bagFrame("inventory"); local g=f and f.ItemGroup
       say("Inventory inspection; yellow-border items should report quest=true.")

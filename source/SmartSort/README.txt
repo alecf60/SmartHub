@@ -9,3 +9,5 @@ Combat, cursor, merchant, trade and auction interactions defer moves. Mailbox lo
 
 1.2.0: quest items always form the final keep group; repeated item IDs are grouped before variant links. Physical swaps still require client acknowledgement, so a large first sort is visible. Mail sorting is active; bank sorting is separate and only runs while the bank is open. /ss reversebank reverses the bank traversal if needed.
 1.2.1: quest API compatibility, quest-start/bind flags and cached tooltip fallback; uses displayed Bagnon slot order when available. /ss inspect prints per-slot diagnostics. New compact sort-arrow toolbar icon.
+
+1.2.2: restores 1.2.0 physical traversal, protects quest API calls, adds inventory toolbar auto-placement checkbox and detailed /ss status and /ss layout diagnostics.

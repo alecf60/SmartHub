@@ -1,5 +1,6 @@
 local _, S = ...
 local panel, refresh, installed
+local autoButtons={}
 local info=C_Item and C_Item.GetItemInfo or GetItemInfo
 local function text(parent,font,value)
   local t=parent:CreateFontString(nil,"OVERLAY",font or "GameFontNormal")
@@ -145,7 +146,10 @@ local function createPanel()
   f:SetScript("OnShow",refresh); f:Hide()
   tinsert(UISpecialFrames,"SmartSortWindow"); panel=f
 end
-function S.RefreshUI() if panel and panel:IsShown() then refresh() end end
+function S.RefreshUI()
+  local db=S.GetDB(); if db then for _,b in pairs(autoButtons) do b:SetChecked(db.auto) end end
+  if panel and panel:IsShown() then refresh() end
+end
 function S.Toggle()
   if not panel then createPanel() end
   if panel:IsShown() then panel:Hide() else panel:Show() end
@@ -182,11 +186,20 @@ local function attachFrame(f)
   -- GetExtraButtons. Supply our button through that normal layout path.
   if type(f.GetExtraButtons)=="function" and type(f.Layout)=="function" then
     local b=makeBagButton(f); local old=f.GetExtraButtons
+    local auto
+    if f.id~="bank" then
+      auto=CreateFrame("CheckButton",nil,f,"UICheckButtonTemplate"); auto:SetSize(20,20)
+      auto:SetScript("OnClick",function(self) S.SetAuto(self:GetChecked()) end)
+      auto:SetScript("OnEnter",function(self) GameTooltip:SetOwner(self,"ANCHOR_TOP"); GameTooltip:SetText("SmartSort: automatic loot placement"); GameTooltip:AddLine("Check to automatically sort incoming items.",1,1,1); GameTooltip:Show() end)
+      auto:SetScript("OnLeave",function() GameTooltip:Hide() end)
+      autoButtons[f]=auto; local db=S.GetDB(); if db then auto:SetChecked(db.auto) end
+    end
     f.GetExtraButtons=function(self,...)
       local original=old(self,...) or {}
       local buttons={}
       for _,v in ipairs(original) do if v then buttons[#buttons+1]=v end end
       buttons[#buttons+1]=b
+      if auto then buttons[#buttons+1]=auto end
       return buttons
     end
     attached[f]=b
