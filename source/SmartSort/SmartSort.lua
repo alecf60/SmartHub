@@ -1,4 +1,4 @@
--- SmartSort 1.1.0: deterministic inventory policy, no vendor actions.
+-- SmartSort 1.2.0: deterministic inventory policy, no vendor actions.
 local _, S = ...
 S = S or {}
 local C = C_Container
@@ -12,11 +12,21 @@ local db, dirty, index, protected = nil, {}, {}, {}
 local plan, pending, queued, requested, halted, busy = nil, nil, false, false, false, {}
 local waitData, retries, retryCount, retryQueued = {}, {}, {}, {}
 local last = "Ready"
+local bankOpen, bankRequested, scope = false, false, "inventory"
+local bankDirty = {}
+local bankMain= BANK_CONTAINER or -1
+local firstBank=(NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4)+1
+local lastBank=firstBank+(NUM_BANKBAGSLOTS or 7)-1
+local function isBank(b) return b==bankMain or (b>=firstBank and b<=lastBank) end
+local function inScope(b) return scope=="bank" and isBank(b) or scope=="inventory" and b>=0 and b<=4 end
 local function now() return GetTime() end
 local function say(s) print("|cff69cc79SmartSort:|r "..s) end
 local function timer(t, f) C_Timer.After(t, f) end
 local function allDirty()
-  for b=0,4 do dirty[b]=true end
+  if scope=="bank" then
+    if not bankOpen then return end
+    dirty[bankMain]=true; for b=firstBank,lastBank do dirty[b]=true end
+  else for b=0,4 do dirty[b]=true end end
 end
 local function cursor() return GetCursorInfo() ~= nil end
 local function blocked()
@@ -75,8 +85,11 @@ local function slot(b,s)
   end
   local m=meta(id,link)
   if bound==nil then bound=(m.bind==1) end
+  -- Quest identity comes from the item class even when per-slot quest flags differ.
+  if m.class==12 then quest=true end
   -- Keep variant links distinct, and never merge bound and unbound stacks.
   local variant=link and link:match("|H(item:[^|]+)|h") or ("item:"..id)
+  if m.stack>1 and m.class~=2 and m.class~=4 then variant="item:"..id end
   local key=variant..(bound and ":B" or ":U")
   n=n or 1
   return {b=b,s=s,id=id,n=n,locked=lock,link=link,q=q,bound=bound,quest=quest,
@@ -84,7 +97,7 @@ local function slot(b,s)
 end
 local function isGeneral(b)
   if not num or num(b)==0 then return false end
-  if b==0 or not free then return true end
+  if b==0 or b==bankMain or not free then return true end
   local _,family=free(b)
   return family==nil or family==0
 end
@@ -161,34 +174,44 @@ local function policy(v, rules, keepProtected)
   return 4,cat,sc
 end
 S.Policy=policy
-local function bagFrame()
+local function bagFrame(kind)
+  kind=kind or "inventory"
+  local addon=_G.Bagnon
+  if type(addon)=="table" and addon.Frames and addon.Frames.Get then
+    local ok,f=pcall(addon.Frames.Get,addon.Frames,kind)
+    if ok and f and f[0] then return f end
+  end
+  local prefix=kind=="bank" and "BagnonBank" or "BagnonInventory"
   for i=1,12 do
-    local f=_G["BagnonInventory"..i]
-    if f and (not f.id or f.id=="inventory") then return f end
+    local f=_G[prefix..i]
+    if f and (not f.id or f.id==kind) then return f end
   end
 end
 S.BagFrame=bagFrame
 local function order()
   local out, bags, seen={}, {}, {}
-  local f=bagFrame()
+  local f=bagFrame(scope)
   local profile=f and f.profile
   local group=f and f.ItemGroup
   if type(group)=="table" and group.bags then
     for _,proxy in ipairs(group.bags) do
       local b=proxy.id
-      if type(b)=="number" and b>=0 and b<=4 and not seen[b] then
+      if type(b)=="number" and inScope(b) and not seen[b] then
         bags[#bags+1]=b; seen[b]=true
       end
     end
   end
-  for b=0,4 do if not seen[b] then bags[#bags+1]=b end end
+  if scope=="bank" then
+    if not seen[bankMain] then bags[#bags+1]=bankMain end
+    for b=firstBank,lastBank do if not seen[b] then bags[#bags+1]=b end end
+  else for b=0,4 do if not seen[b] then bags[#bags+1]=b end end end
   local rb=profile and profile.reverseBags
   local rs=profile and profile.reverseSlots
   for k=rb and #bags or 1,rb and 1 or #bags,rb and -1 or 1 do
     local a=index[bags[k]] or {}
     for j=rs and #a or 1,rs and 1 or #a,rs and -1 or 1 do out[#out+1]=a[j] end
   end
-  if db.reverse then
+  if (scope=="bank" and db.bankReverse) or (scope=="inventory" and db.reverse) then
     for i=1,math.floor(#out/2) do out[i],out[#out-i+1]=out[#out-i+1],out[i] end
   end
   return out
@@ -207,8 +230,9 @@ local function less(a,b)
   if a.sub~=b.sub then return a.sub<b.sub end
   if a.equip~=b.equip then return a.equip<b.equip end
   if a.name~=b.name then return a.name<b.name end
+  if a.id~=b.id then return (a.id or 0)<(b.id or 0) end
   if a.key~=b.key then return a.key<b.key end
-  return a.n>b.n
+  return false
 end
 S.Less=less
 local function stackMove(a)
@@ -230,22 +254,22 @@ local function desired(a)
   for i,v in ipairs(a) do d[i]=decorate(v) end
   table.sort(d,less)
   local keys={}
-  for i,v in ipairs(d) do keys[i]=v.sig end
+  for i,v in ipairs(d) do keys[i]=v.key end
   return keys
 end
 local function findMove(a,d)
-  -- One direct swap for each out-of-place slot; no bubble sorting.
+  -- Compare item identity, not stack size; identical copies are interchangeable.
   local positions={}
   for i,v in ipairs(a) do
-    if v.sig~=d[i] then
-      local p=positions[v.sig] or {}; positions[v.sig]=p; p[#p+1]=i
+    if v.key~=d[i] then
+      local p=positions[v.key] or {}; positions[v.key]=p; p[#p+1]=i
     end
   end
   for i,v in ipairs(a) do
-    if v.sig~=d[i] then
+    if v.key~=d[i] then
       local p=positions[d[i]]
       if p then
-        for _,j in ipairs(p) do if j~=i and d[j]==v.sig then return v,a[j] end end
+        for _,j in ipairs(p) do if j~=i and d[j]==v.key then return v,a[j] end end
         for _,j in ipairs(p) do if j~=i then return v,a[j] end end
       end
       return nil,nil,"Inventory changed while planning"
@@ -266,7 +290,7 @@ local function schedule(delay)
   timer(delay or 0,function() queued=false; pump() end)
 end
 local function move(p,q,merge)
-  if blocked() then return false end
+  if blocked() or (scope=="bank" and not bankOpen) then return false end
   local a,b=slot(p.b,p.s),slot(q.b,q.s)
   if a.sig~=p.sig or b.sig~=q.sig then
     dirty[p.b]=true; dirty[q.b]=true; plan=nil; schedule(.03); return false
@@ -310,23 +334,26 @@ local function move(p,q,merge)
 end
 pump=function()
   if halted or not requested then return end
+  if scope=="bank" and not bankOpen then requested=false; pending=nil; plan=nil; return end
   if blocked() then last="Waiting for combat, cursor or interaction"; return end
   -- On inventory events only dirty bags are read. The cached index is the
   -- authoritative planning snapshot; the two moved slots are revalidated.
   local changed=false
   for b in pairs(dirty) do
+    if inScope(b) then
     local old=index[b] or {}
     rescan(b)
     local new=index[b]
     if #old~=#new then changed=true end
     for s,v in ipairs(new) do
       local before=old[s]
-      if not before or before.sig~=v.sig or before.quest~=v.quest then
+      if not before or before.sig~=v.sig or before.quest~=v.quest or before.m~=v.m then
         if not pending or not ((b==pending.a.b and s==pending.a.s) or
             (b==pending.b.b and s==pending.b.s)) then changed=true end
       end
     end
     dirty[b]=nil
+    end
   end
   if changed then plan=nil end
   if pending then
@@ -344,7 +371,7 @@ pump=function()
     end
   end
   local a=order()
-  if #a==0 then requested=false; last="No general bag slots"; return end
+  if #a==0 then requested=false; last="No general bag slots"; if scope=="bank" then scope="inventory" end; return end
   if not plan then
     local p,q,n=stackMove(a)
     if p then move(p,q,n); return end
@@ -352,7 +379,16 @@ pump=function()
   end
   local p,q,err=findMove(a,plan)
   if err then plan=nil; allDirty(); schedule(.04); return end
-  if not p then requested=false; plan=nil; last="Sorted"; return end
+  if not p then
+    requested=false; plan=nil; last="Sorted"
+    if scope=="inventory" and bankOpen and bankRequested then
+      bankRequested=false; scope="bank"; allDirty(); requested=true; schedule(0)
+    elseif scope=="bank" then
+      scope="inventory"
+      for b=0,4 do if dirty[b] then requested=true; schedule(0); break end end
+    end
+    return
+  end
   local result=move(p,q)
   if result==nil then
     -- Identical item variants with distinct stack sizes may not be swapped
@@ -363,8 +399,16 @@ pump=function()
     else suspend("Unable to reconcile stack order.") end
   end
 end
-function S.Request(full,manual)
+function S.Request(full,manual,target)
   if not db then return end
+  if target=="bank" then
+    if not bankOpen then say("Open your bank first."); return end
+    if scope~="bank" and (requested or pending) then bankRequested=true; return end
+    if scope~="bank" then scope="bank"; plan=nil; full=true end
+  elseif target=="inventory" and scope=="bank" then
+    for b=0,4 do dirty[b]=true end
+    return
+  end
   if manual then halted=false; S.lockSince=nil end
   if halted then return end
   if full then allDirty(); plan=nil end
@@ -376,7 +420,8 @@ function S.SetRule(id,rule)
   plan=nil
   if S.RefreshUI then S.RefreshUI() end
   -- Reclassification uses the same engine even with auto placement disabled.
-  S.Request(false,true)
+  S.Request(false,true,"inventory")
+  if bankOpen then S.Request(true,true,"bank") end
 end
 function S.SetAuto(value)
   db.auto=value and true or false
@@ -420,6 +465,7 @@ local function login()
   SlashCmdList.SMARTSORT=function(msg)
     msg=(msg or ""):lower():match("^%s*(.-)%s*$")
     if msg=="sort" then S.Request(true,true)
+    elseif msg=="bank" then S.Request(true,true,"bank")
     elseif msg=="reverse" then S.Reverse()
     elseif msg=="status" then
       local n=0; for _ in pairs(db.cache) do n=n+1 end
@@ -433,25 +479,40 @@ local function login()
   attach(); timer(.5,attach); timer(2,attach)
   if db.auto then timer(.5,function() if db.auto then S.Request(true,false) end end) end
 end
-local starts={MERCHANT_SHOW="merchant",BANKFRAME_OPENED="bank",TRADE_SHOW="trade",MAIL_SHOW="mail",AUCTION_HOUSE_SHOW="auction"}
-local ends={MERCHANT_CLOSED="merchant",BANKFRAME_CLOSED="bank",TRADE_CLOSED="trade",MAIL_CLOSED="mail",AUCTION_HOUSE_CLOSED="auction"}
+local starts={MERCHANT_SHOW="merchant",TRADE_SHOW="trade",AUCTION_HOUSE_SHOW="auction"}
+local ends={MERCHANT_CLOSED="merchant",TRADE_CLOSED="trade",AUCTION_HOUSE_CLOSED="auction"}
 local events={"PLAYER_LOGIN","BAG_UPDATE","BAG_UPDATE_DELAYED","ITEM_LOCK_CHANGED",
   "CURSOR_UPDATE","PLAYER_REGEN_ENABLED","GET_ITEM_INFO_RECEIVED","ITEM_DATA_LOAD_RESULT",
   "EQUIPMENT_SETS_CHANGED","BAG_OPEN","ADDON_LOADED","PLAYER_ENTERING_WORLD",
   "MERCHANT_SHOW","MERCHANT_CLOSED","BANKFRAME_OPENED","BANKFRAME_CLOSED",
-  "TRADE_SHOW","TRADE_CLOSED","MAIL_SHOW","MAIL_CLOSED","AUCTION_HOUSE_SHOW","AUCTION_HOUSE_CLOSED"}
+  "TRADE_SHOW","TRADE_CLOSED","MAIL_SHOW","MAIL_CLOSED","MAIL_INBOX_UPDATE","PLAYERBANKSLOTS_CHANGED","PLAYERBANKBAGSLOTS_CHANGED","AUCTION_HOUSE_SHOW","AUCTION_HOUSE_CLOSED"}
 for _,event in ipairs(events) do pcall(frame.RegisterEvent,frame,event) end
 frame:SetScript("OnEvent",function(_,event,arg,success)
   if event=="PLAYER_LOGIN" then login(); return end
   if not db then return end
-  if event=="BAG_UPDATE" then
+  if event=="BANKFRAME_OPENED" then
+    bankOpen=true; timer(0,attach); timer(.3,attach)
+    if db.auto then S.Request(true,false,"bank") end
+  elseif event=="BANKFRAME_CLOSED" then
+    bankOpen=false; bankRequested=false
+    for b in pairs(index) do if isBank(b) then index[b]=nil; dirty[b]=nil end end
+    for b in pairs(dirty) do if isBank(b) then dirty[b]=nil end end
+    if scope=="bank" then scope="inventory"; pending=nil; plan=nil; requested=false; if db.auto then S.Request(true,false,"inventory") end end
+  elseif event=="PLAYERBANKSLOTS_CHANGED" or event=="PLAYERBANKBAGSLOTS_CHANGED" then
+    if bankOpen and db.auto then S.Request(true,false,"bank") end
+  elseif event=="MAIL_INBOX_UPDATE" or event=="MAIL_CLOSED" then
+    if db.auto then S.Request(true,false,"inventory") end
+  elseif event=="BAG_UPDATE" then
     if type(arg)=="number" and arg>=0 and arg<=4 then
       dirty[arg]=true
       if db.auto and not halted then requested=true end
       schedule(.02)
+    elseif type(arg)=="number" and bankOpen and isBank(arg) then
+      dirty[arg]=true
+      if db.auto then S.Request(false,false,"bank") end
     end
   elseif event=="BAG_UPDATE_DELAYED" then
-    if db.auto and next(dirty) and not halted then requested=true end
+    if db.auto and not halted then for b in pairs(dirty) do if inScope(b) then requested=true; break end end end
     schedule(0); attach()
   elseif event=="GET_ITEM_INFO_RECEIVED" or event=="ITEM_DATA_LOAD_RESULT" then
     if waitData[arg] and success~=false then

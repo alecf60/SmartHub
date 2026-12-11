@@ -152,26 +152,27 @@ function S.Toggle()
 end
 local function makeBagButton(f)
   local b=CreateFrame("Button",nil,f)
-  b:SetSize(20,20); b:RegisterForClicks("LeftButtonUp","RightButtonUp")
-  local icon=b:CreateTexture(nil,"ARTWORK"); icon:SetPoint("TOPLEFT",2,-2); icon:SetPoint("BOTTOMRIGHT",-2,2)
-  icon:SetTexture("Interface\\AddOns\\SmartSort\\SortIcon")
+  b:SetSize(22,22); b:RegisterForClicks("LeftButtonUp","RightButtonUp")
+  local icon=b:CreateTexture(nil,"ARTWORK"); icon:SetAllPoints()
+  icon:SetTexture("Interface\\Icons\\INV_Misc_Bag_08")
+  icon:SetTexCoord(.05,.95,.05,.95)
+  local edge=b:CreateTexture(nil,"OVERLAY"); edge:SetTexture("Interface\\Buttons\\UI-Quickslot2"); edge:SetAllPoints()
   b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square","ADD")
   b:SetPushedTexture("Interface\\Buttons\\UI-Quickslot-Depress")
   b:SetScript("OnClick",function(_,key)
     if key=="RightButton" then S.Toggle()
-    elseif not f.IsCached or not f:IsCached() then S.Request(true,true) end
+    elseif not f.IsCached or not f:IsCached() then S.Request(true,true,f.id=="bank" and "bank" or "inventory") end
   end)
   b:SetScript("OnEnter",function(self)
     GameTooltip:SetOwner(self,"ANCHOR_TOP"); GameTooltip:SetText("SmartSort")
-    GameTooltip:AddLine("Left-click: sort bags",1,1,1)
+    GameTooltip:AddLine(f.id=="bank" and "Left-click: sort bank" or "Left-click: sort bags",1,1,1)
     GameTooltip:AddLine("Right-click: settings",1,1,1); GameTooltip:Show()
   end)
   b:SetScript("OnLeave",function() GameTooltip:Hide() end)
   return b
 end
 local attached={}
-function S.Attach()
-  local f=S.BagFrame()
+local function attachFrame(f)
   if not f or attached[f] or InCombatLockdown() then return end
   -- Bagnon computes its menu width and search/title anchors from
   -- GetExtraButtons. Supply our button through that normal layout path.
@@ -190,4 +191,9 @@ function S.Attach()
     -- Older Bagnon: no unsafe guessed anchor; slash command remains usable.
     attached[f]=false
   end
+end
+
+function S.Attach()
+  attachFrame(S.BagFrame("inventory"))
+  attachFrame(S.BagFrame("bank"))
 end
