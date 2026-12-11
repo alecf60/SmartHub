@@ -19,7 +19,7 @@ local function positiveQuest(a,b)
   if type(a)=="table" then return a.isQuestItem==true or a.isQuestItem==1 or a.isQuestStarter==true or (tonumber(a.questID) or 0)>0 end
   return a==true or a==1 or (tonumber(b) or 0)>0
 end
-local function questAPI(b,s)
+local function questAPI(b,s,id)
   local api=C and C.GetContainerItemQuestInfo or GetContainerItemQuestInfo
   if api then
     local ok,a,q=pcall(api,b,s)
@@ -37,7 +37,7 @@ local function questAPI(b,s)
   local f=S.BagFrame and S.BagFrame((b<0 or b>4) and "bank" or "inventory")
   local g=f and f.ItemGroup
   local item=type(g)=="table" and g.byBag and g.byBag[b] and g.byBag[b][s]
-  if item and item.GetQuestInfo and (not f.IsCached or not f:IsCached(b)) then
+  if item and item.GetQuestInfo and item.info and item.info.itemID==id and (not f.IsCached or not f:IsCached(b)) then
     local ok,a,bang=pcall(item.GetQuestInfo,item)
     if ok and (a or bang) then return true end
   end
@@ -127,7 +127,7 @@ local function slot(b,s)
     if ok then bound=v end
   end
   local m=meta(id,link)
-  quest=questIDs[id] or m.class==12 or m.bind==4 or questAPI(b,s)
+  quest=questIDs[id] or m.class==12 or m.bind==4 or questAPI(b,s,id)
   if not quest then local ok,v=pcall(questTooltip,id,link,b,s); quest=ok and v or false; if not ok and tooltip then tooltip:Hide() end end
   if bound==nil then bound=(m.bind==1) end
   -- Quest identity comes from the item class even when per-slot quest flags differ.
@@ -438,6 +438,10 @@ pump=function()
     end
   end
   local a=order()
+  local layout={}
+  for i,v in ipairs(a) do layout[i]=v.b..":"..v.s end
+  local layoutKey=table.concat(layout,",")
+  if S.layoutKey~=layoutKey then plan=nil; S.layoutKey=layoutKey end
   if #a==0 then requested=false; last="No general bag slots"; if scope=="bank" then scope="inventory"; if inventoryRequested then inventoryRequested=false; S.Request(true,false,"inventory") end end; return end
   if not plan then
     local p,q,n=stackMove(a)
