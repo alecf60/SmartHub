@@ -1,4 +1,4 @@
--- SmartSort 1.2.2: deterministic inventory policy, no vendor actions.
+-- SmartSort 1.2.3: deterministic inventory policy, no vendor actions.
 local _, S = ...
 S = S or {}
 local C = C_Container
@@ -139,7 +139,12 @@ local function slot(b,s)
   -- Preserve full link identity for safe physical swaps and stacking.
   local key=variant..(bound and ":B" or ":U")
   n=n or 1
-  return {b=b,s=s,id=id,n=n,locked=lock,link=link,q=q,bound=bound,quest=quest,
+  local guid
+  if C_Item and C_Item.GetItemGUID and ItemLocation and ItemLocation.CreateFromBagAndSlot then
+    local ok,v=pcall(function() return C_Item.GetItemGUID(ItemLocation:CreateFromBagAndSlot(b,s)) end)
+    if ok then guid=v end
+  end
+  return {b=b,s=s,id=id,n=n,locked=lock,link=link,q=q,bound=bound,quest=quest,guid=guid,
     m=m,key=key,sig=key.."#"..n}
 end
 local function isGeneral(b)
@@ -263,12 +268,24 @@ local function order()
   end
   return out
 end
+local ordinals={first=1,second=2,third=3,fourth=4,fifth=5,sixth=6,seventh=7,eighth=8,ninth=9,tenth=10,eleventh=11,twelfth=12}
+local function questGroup(name)
+  local lower=name:lower()
+  local word,rest=lower:match("^(%a+)%s+(.+)$")
+  if word and ordinals[word] then return rest,ordinals[word] end
+  local prefix,suffix=lower:match("^(.-)%s+(%d+)$")
+  if prefix then return prefix,tonumber(suffix) end
+  return lower,0
+end
+S.QuestGroup=questGroup
 local function decorate(v)
   if v.id and questIDs[v.id] then v.quest=true end
   v.section,v.category,v.sub=policy(v,db.rules,protected)
   v.name=v.m and v.m.name or ""
   v.class=v.category==100 and 0 or (v.m and v.m.class or 99)
   v.equip=v.category==100 and "" or (v.m and v.m.equip or "")
+  v.group,v.sequence=v.name:lower(),0
+  if v.category==100 then v.group,v.sequence=questGroup(v.name) end
   return v
 end
 local function less(a,b)
@@ -277,9 +294,10 @@ local function less(a,b)
   if a.class~=b.class then return a.class<b.class end
   if a.sub~=b.sub then return a.sub<b.sub end
   if a.equip~=b.equip then return a.equip<b.equip end
+  if a.group~=b.group then return a.group<b.group end
+  if a.sequence~=b.sequence then return a.sequence<b.sequence end
   if a.name~=b.name then return a.name<b.name end
   if a.id~=b.id then return (a.id or 0)<(b.id or 0) end
-  if a.key~=b.key then return a.key<b.key end
   return false
 end
 S.Less=less
@@ -307,11 +325,13 @@ local function desired(a)
       local k=v.section..":"..v.id
       local g=groups[k]
       if not g then groups[k]=v else
-        v.category,v.class,v.sub,v.equip,v.name=g.category,g.class,g.sub,g.equip,g.name
+        v.category,v.class,v.sub,v.equip,v.name,v.group,v.sequence=g.category,g.class,g.sub,g.equip,g.name,g.group,g.sequence
       end
     end
   end
-  table.sort(d,less)
+  -- Stable tie-break retains current order of otherwise equivalent copies.
+  local position={}; for i,v in ipairs(d) do position[v]=i end
+  table.sort(d,function(x,y) if less(x,y) then return true elseif less(y,x) then return false else return position[x]<position[y] end end)
   local keys={}
   for i,v in ipairs(d) do keys[i]=v.key end
   return keys
@@ -337,6 +357,18 @@ local function findMove(a,d)
 end
 S.FindMove=findMove
 local function signature(key,n) return n>0 and (key.."#"..n) or "" end
+local function matches(actual,expected,count,merge)
+  if not actual or actual.locked then return false end
+  if count==0 then return not actual.id end
+  if actual.id~=expected.id or actual.n~=count then return false end
+  if not merge and actual.guid and expected.guid then return actual.guid==expected.guid end
+  return true
+end
+S.MatchesMove=matches
+local function describe(v)
+  if not v then return "unavailable" end
+  return (v.b..":"..v.s.." id="..tostring(v.id).." count="..v.n.." locked="..tostring(v.locked))
+end
 local function suspend(msg)
   pending=nil; plan=nil; requested=false; halted=true
   last=msg
@@ -382,7 +414,8 @@ local function move(p,q,merge)
     return false
   end
   if not ok then suspend("Client refused destination; sorting stopped."); return false end
-  pending={a=a,b=b,e1=e1,e2=e2,at=now(),merge=merge}
+  pending={a=a,b=b,e1=e1,e2=e2,at=now(),merge=merge,settled=0}
+  last="Waiting for item move"
   dirty[a.b]=true; dirty[b.b]=true
   schedule(0)
   return true
@@ -414,11 +447,20 @@ pump=function()
   if pending then
     local a=index[pending.a.b] and index[pending.a.b][pending.a.s]
     local b=index[pending.b.b] and index[pending.b.b][pending.b.s]
-    if a and b and a.sig==pending.e1 and b.sig==pending.e2 then
-      if pending.merge then plan=nil end
+    local p=pending
+    local ok
+    if p.merge then
+      ok=matches(a,p.a,p.a.n-p.merge,true) and matches(b,p.b,p.b.n+p.merge,true)
+    else
+      ok=matches(a,p.b,p.b.n,false) and matches(b,p.a,p.a.n,false)
+    end
+    if ok then
+      -- Recompute if links/binding changed, rather than using a stale permutation.
+      if p.merge or a.sig~=p.e1 or b.sig~=p.e2 then plan=nil end
       pending=nil
-    elseif now()-pending.at>1.5 then
-      suspend("Move was not confirmed by the client; sorting stopped.")
+    elseif now()-p.at>5 then
+      S.moveDetail="Before: "..describe(p.a).." / "..describe(p.b).."; after: "..describe(a).." / "..describe(b)
+      suspend("Move not confirmed after 5 seconds; sorting stopped. /ss move for details.")
       return
     else
       dirty[pending.a.b]=true; dirty[pending.b.b]=true
@@ -539,6 +581,8 @@ local function login()
           end
         end end
       end
+    elseif msg=="move" then
+      say(S.moveDetail or "No failed move recorded this session.")
     elseif msg=="status" then
       local n=0; for _ in pairs(db.cache) do n=n+1 end
       say(last.."; cached item types: "..n.."; auto: "..tostring(db.auto))

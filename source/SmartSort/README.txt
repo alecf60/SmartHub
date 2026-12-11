@@ -11,3 +11,5 @@ Combat, cursor, merchant, trade and auction interactions defer moves. Mailbox lo
 1.2.1: quest API compatibility, quest-start/bind flags and cached tooltip fallback; uses displayed Bagnon slot order when available. /ss inspect prints per-slot diagnostics. New compact sort-arrow toolbar icon.
 
 1.2.2: restores 1.2.0 physical traversal, protects quest API calls, adds inventory toolbar auto-placement checkbox and detailed /ss status and /ss layout diagnostics.
+
+1.2.3: numbered quest items share a family sort key; move verification checks both slot item IDs and counts (and item GUIDs for swaps where available), waits for locks, and replans when links change. /ss move reports failed transaction details. Settings and toolbar unchanged.
