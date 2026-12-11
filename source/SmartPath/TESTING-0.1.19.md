@@ -1,0 +1,1 @@
+Native planner teleport edges; classic destination coordinates from installed WalkPlaces data; learned Hearthstone/Astral Recall/Dalaran arrival. Only ready spells, conservative reagent gate, portals opt-in. Lua syntax/live testing pending. No SmartSort changes.

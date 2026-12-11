@@ -1,0 +1,36 @@
+## Interface: 16001
+## Title: |cff55ff55SmartPath|r
+## Notes: Standalone terrain and transportation routing (preview)
+## Version: 0.1.19
+## SavedVariablesPerCharacter: SmartPathDB
+## SavedVariables: SmartPathDiagnostics
+## IconTexture: Interface\AddOns\SmartPath\Icon
+## X-License: GPL-3.0-or-later
+Diagnostics.lua
+Engine\Locales\enUS.lua
+Engine\Data\Routes.lua
+Engine\Data\Transports.lua
+Engine\Data\Taxi.lua
+Engine\Data\Portals.lua
+Engine\Data\Zones.lua
+Engine\Data\Walks.lua
+Engine\Data\WalkZones.lua
+Engine\Data\RoadCells.lua
+Engine\Data\RoadEdges.lua
+Engine\Transport\Model.lua
+Engine\Routing\Savings.lua
+Engine\Routing\PlanBounds.lua
+Engine\Routing\Planner.lua
+Engine\Routing\LegPoints.lua
+Engine\Nav\Nav.xml
+Engine\Routing\PathCeiling.lua
+Engine\Routing\PathGrid.lua
+Engine\Routing\Path.lua
+Engine\Routing\PathJobs.lua
+Engine\Routing\QuestDestination.lua
+Engine\Bootstrap.lua
+Engine\Transport\Timetable.lua
+Engine\Transport\TaxiTimes.lua
+Engine\Transport\Observer.lua
+Engine\Adapter.lua
+SmartPath.lua
