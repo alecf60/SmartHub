@@ -13,11 +13,12 @@ local plan, pending, queued, requested, halted, busy = nil, nil, false, false, f
 local waitData, retries, retryCount, retryQueued = {}, {}, {}, {}
 local last = "Ready"
 local bankOpen, bankRequested, scope = false, false, "inventory"
-local bankDirty = {}
+local questIDs = {}
+local inventoryRequested=false
 local bankMain= BANK_CONTAINER or -1
 local firstBank=(NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4)+1
 local lastBank=firstBank+(NUM_BANKBAGSLOTS or 7)-1
-local function isBank(b) return b==bankMain or (b>=firstBank and b<=lastBank) end
+local function isBank(b) return type(b)=="number" and (b==bankMain or (b>=firstBank and b<=lastBank)) end
 local function inScope(b) return scope=="bank" and isBank(b) or scope=="inventory" and b>=0 and b<=4 end
 local function now() return GetTime() end
 local function say(s) print("|cff69cc79SmartSort:|r "..s) end
@@ -35,7 +36,7 @@ end
 local function meta(id, link)
   local m = db.cache[id]
   if m then return m end
-  local name,_,q,_,_,_,_,maxStack,equip,icon,price,class,sub,bind = itemInfo(link or id)
+  local name,_,q,_,_,_,_,maxStack,equip,icon,price,class,sub,bind = itemInfo(id)
   if name and q ~= nil and class ~= nil and sub ~= nil and price ~= nil then
     m={name=name,q=q,stack=maxStack or 1,equip=equip or "",icon=icon,
        price=price,class=class,sub=sub,bind=bind}
@@ -86,17 +87,18 @@ local function slot(b,s)
   local m=meta(id,link)
   if bound==nil then bound=(m.bind==1) end
   -- Quest identity comes from the item class even when per-slot quest flags differ.
-  if m.class==12 then quest=true end
+  if m.class==12 or quest then questIDs[id]=true end
+  quest=questIDs[id] or false
   -- Keep variant links distinct, and never merge bound and unbound stacks.
   local variant=link and link:match("|H(item:[^|]+)|h") or ("item:"..id)
-  if m.stack>1 and m.class~=2 and m.class~=4 then variant="item:"..id end
+  -- Preserve full link identity for safe physical swaps and stacking.
   local key=variant..(bound and ":B" or ":U")
   n=n or 1
   return {b=b,s=s,id=id,n=n,locked=lock,link=link,q=q,bound=bound,quest=quest,
     m=m,key=key,sig=key.."#"..n}
 end
 local function isGeneral(b)
-  if not num or num(b)==0 then return false end
+  if not num or (num(b) or 0)==0 then return false end
   if b==0 or b==bankMain or not free then return true end
   local _,family=free(b)
   return family==nil or family==0
@@ -143,7 +145,7 @@ local function policy(v, rules, keepProtected)
   local safe=v.quest or cl==12 or keepProtected[v.id]
   local junk=q==0 and (m.price or 0)>0
   local cat=90
-  if cl==12 or v.quest then cat=70
+  if cl==12 or v.quest then return 4,100,0
   elseif cl==2 or cl==4 then cat=10
   elseif cl==0 then
     -- potions/elixirs/flasks, food/drink, bandages, other consumables
@@ -217,10 +219,11 @@ local function order()
   return out
 end
 local function decorate(v)
+  if v.id and questIDs[v.id] then v.quest=true end
   v.section,v.category,v.sub=policy(v,db.rules,protected)
   v.name=v.m and v.m.name or ""
-  v.class=v.m and v.m.class or 99
-  v.equip=v.m and v.m.equip or ""
+  v.class=v.category==100 and 0 or (v.m and v.m.class or 99)
+  v.equip=v.category==100 and "" or (v.m and v.m.equip or "")
   return v
 end
 local function less(a,b)
@@ -251,6 +254,7 @@ end
 S.StackMove=stackMove
 local function desired(a)
   local d={}
+  for _,v in ipairs(a) do if v.id and v.quest then questIDs[v.id]=true end end
   for i,v in ipairs(a) do d[i]=decorate(v) end
   table.sort(d,less)
   local keys={}
@@ -329,7 +333,7 @@ local function move(p,q,merge)
   if not ok then suspend("Client refused destination; sorting stopped."); return false end
   pending={a=a,b=b,e1=e1,e2=e2,at=now(),merge=merge}
   dirty[a.b]=true; dirty[b.b]=true
-  schedule(.03)
+  schedule(0)
   return true
 end
 pump=function()
@@ -367,11 +371,11 @@ pump=function()
       return
     else
       dirty[pending.a.b]=true; dirty[pending.b.b]=true
-      schedule(.07); return
+      schedule(.03); return
     end
   end
   local a=order()
-  if #a==0 then requested=false; last="No general bag slots"; if scope=="bank" then scope="inventory" end; return end
+  if #a==0 then requested=false; last="No general bag slots"; if scope=="bank" then scope="inventory"; if inventoryRequested then inventoryRequested=false; S.Request(true,false,"inventory") end end; return end
   if not plan then
     local p,q,n=stackMove(a)
     if p then move(p,q,n); return end
@@ -385,7 +389,8 @@ pump=function()
       bankRequested=false; scope="bank"; allDirty(); requested=true; schedule(0)
     elseif scope=="bank" then
       scope="inventory"
-      for b=0,4 do if dirty[b] then requested=true; schedule(0); break end end
+      if inventoryRequested then inventoryRequested=false; requested=true; schedule(0)
+      else for b=0,4 do if dirty[b] and db.auto then requested=true; schedule(0); break end end end
     end
     return
   end
@@ -401,16 +406,17 @@ pump=function()
 end
 function S.Request(full,manual,target)
   if not db then return end
+  if manual then halted=false; S.lockSince=nil end
+  if halted then return end
   if target=="bank" then
     if not bankOpen then say("Open your bank first."); return end
     if scope~="bank" and (requested or pending) then bankRequested=true; return end
     if scope~="bank" then scope="bank"; plan=nil; full=true end
   elseif target=="inventory" and scope=="bank" then
     for b=0,4 do dirty[b]=true end
+    inventoryRequested=true
     return
   end
-  if manual then halted=false; S.lockSince=nil end
-  if halted then return end
   if full then allDirty(); plan=nil end
   requested=true; schedule(0)
 end
@@ -425,8 +431,8 @@ function S.SetRule(id,rule)
 end
 function S.SetAuto(value)
   db.auto=value and true or false
-  if db.auto then S.Request(true,true)
-  else requested=false; plan=nil; pending=nil; last="Auto placement disabled" end
+  if db.auto then S.Request(true,true,"inventory"); if bankOpen then S.Request(true,true,"bank") end
+  else requested=false; bankRequested=false; inventoryRequested=false; plan=nil; pending=nil; scope="inventory"; last="Auto placement disabled" end
 end
 function S.RetryItem(id)
   local found,link=false,nil
@@ -435,12 +441,15 @@ function S.RetryItem(id)
   end
   if not found then waitData[id]=nil; retries[id]=nil; retryCount[id]=nil; return end
   meta(id,link); plan=nil
-  if db.auto or requested then S.Request(false,false) end
+  if db.auto or requested then
+    for b in pairs(dirty) do if b>=0 and b<=4 then S.Request(false,false,"inventory"); break end end
+    if bankOpen then for b in pairs(dirty) do if isBank(b) then S.Request(false,false,"bank"); break end end end
+  end
 end
 function S.GetDB() return db end
 function S.Status() return last,halted,requested end
 function S.Reverse()
-  db.reverse=not db.reverse; S.Request(true,true)
+  db.reverse=not db.reverse; S.Request(true,true,"inventory")
   say("Bag traversal "..(db.reverse and "reversed." or "normal."))
 end
 local function attach()
@@ -455,8 +464,8 @@ local function login()
   db.rules=type(db.rules)=="table" and db.rules or {}
   if db.auto==nil then db.auto=true end
   local build=select(2,GetBuildInfo())
-  if db.cacheSchema~=2 or db.cacheBuild~=build or type(db.cache)~="table" then
-    db.cache={}; db.cacheSchema=2; db.cacheBuild=build
+  if db.cacheSchema~=3 or db.cacheBuild~=build or type(db.cache)~="table" then
+    db.cache={}; db.cacheSchema=3; db.cacheBuild=build
   end
   refreshProtected(); allDirty()
   -- Prime index, without moving the inventory until login is settled.
@@ -464,8 +473,9 @@ local function login()
   SLASH_SMARTSORT1="/ss"
   SlashCmdList.SMARTSORT=function(msg)
     msg=(msg or ""):lower():match("^%s*(.-)%s*$")
-    if msg=="sort" then S.Request(true,true)
+    if msg=="sort" then S.Request(true,true,"inventory")
     elseif msg=="bank" then S.Request(true,true,"bank")
+    elseif msg=="reversebank" then db.bankReverse=not db.bankReverse; S.Request(true,true,"bank")
     elseif msg=="reverse" then S.Reverse()
     elseif msg=="status" then
       local n=0; for _ in pairs(db.cache) do n=n+1 end
@@ -497,16 +507,18 @@ frame:SetScript("OnEvent",function(_,event,arg,success)
     bankOpen=false; bankRequested=false
     for b in pairs(index) do if isBank(b) then index[b]=nil; dirty[b]=nil end end
     for b in pairs(dirty) do if isBank(b) then dirty[b]=nil end end
-    if scope=="bank" then scope="inventory"; pending=nil; plan=nil; requested=false; if db.auto then S.Request(true,false,"inventory") end end
+    if scope=="bank" then scope="inventory"; pending=nil; plan=nil; requested=false; if db.auto or inventoryRequested then inventoryRequested=false; S.Request(true,false,"inventory") end end
   elseif event=="PLAYERBANKSLOTS_CHANGED" or event=="PLAYERBANKBAGSLOTS_CHANGED" then
-    if bankOpen and db.auto then S.Request(true,false,"bank") end
+    if bankOpen and db.auto then
+      if type(arg)=="number" and event=="PLAYERBANKSLOTS_CHANGED" then dirty[bankMain]=true; S.Request(false,false,"bank")
+      else S.Request(true,false,"bank") end
+    end
   elseif event=="MAIL_INBOX_UPDATE" or event=="MAIL_CLOSED" then
     if db.auto then S.Request(true,false,"inventory") end
   elseif event=="BAG_UPDATE" then
     if type(arg)=="number" and arg>=0 and arg<=4 then
       dirty[arg]=true
-      if db.auto and not halted then requested=true end
-      schedule(.02)
+      if db.auto and not halted then S.Request(false,false,"inventory") end
     elseif type(arg)=="number" and bankOpen and isBank(arg) then
       dirty[arg]=true
       if db.auto then S.Request(false,false,"bank") end
@@ -515,16 +527,19 @@ frame:SetScript("OnEvent",function(_,event,arg,success)
     if db.auto and not halted then for b in pairs(dirty) do if inScope(b) then requested=true; break end end end
     schedule(0); attach()
   elseif event=="GET_ITEM_INFO_RECEIVED" or event=="ITEM_DATA_LOAD_RESULT" then
-    if waitData[arg] and success~=false then
+    if arg and waitData[arg] and success~=false then
       db.cache[arg]=nil
       for b,a in pairs(index) do for _,v in ipairs(a) do if v.id==arg then dirty[b]=true; break end end end
       plan=nil
-      if db.auto and not halted then requested=true end
+      if db.auto and not halted then
+        for b in pairs(dirty) do if b>=0 and b<=4 then S.Request(false,false,"inventory"); break end end
+        if bankOpen then for b in pairs(dirty) do if isBank(b) then S.Request(false,false,"bank"); break end end end
+      end
       schedule(0)
     end
     if db.rules[arg] and S.RefreshUI then S.RefreshUI() end
   elseif event=="EQUIPMENT_SETS_CHANGED" then
-    refreshProtected(); plan=nil; if db.auto then S.Request(false,false) end
+    refreshProtected(); plan=nil; if db.auto then S.Request(false,false,"inventory"); if bankOpen then S.Request(true,false,"bank") end end
   elseif starts[event] then busy[starts[event]]=true
   elseif ends[event] then busy[ends[event]]=nil; schedule(0)
   elseif event=="PLAYER_REGEN_ENABLED" or event=="CURSOR_UPDATE" or event=="ITEM_LOCK_CHANGED" then
