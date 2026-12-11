@@ -1,4 +1,4 @@
--- SmartSort 1.2.0: deterministic inventory policy, no vendor actions.
+-- SmartSort 1.2.1: deterministic inventory policy, no vendor actions.
 local _, S = ...
 S = S or {}
 local C = C_Container
@@ -13,7 +13,54 @@ local plan, pending, queued, requested, halted, busy = nil, nil, false, false, f
 local waitData, retries, retryCount, retryQueued = {}, {}, {}, {}
 local last = "Ready"
 local bankOpen, bankRequested, scope = false, false, "inventory"
-local questIDs = {}
+local questIDs, tooltipChecked = {}, {}
+local tooltip
+local function positiveQuest(a,b)
+  if type(a)=="table" then return a.isQuestItem==true or a.isQuestItem==1 or (tonumber(a.questID) or 0)>0 end
+  return a==true or a==1 or (tonumber(b) or 0)>0
+end
+local function questAPI(b,s)
+  local api=C and C.GetContainerItemQuestInfo or GetContainerItemQuestInfo
+  if api then
+    local ok,a,q=pcall(api,b,s)
+    if ok and positiveQuest(a,q) then return true end
+  end
+  -- Bagnon's compatibility layer can expose quest flags that the raw client API lacks.
+  if LibStub then
+    local ok,lib=pcall(LibStub,"C_Everywhere",true)
+    local compat=ok and lib and lib.Container and lib.Container.GetContainerItemQuestInfo
+    if compat and compat~=api then
+      local success,a,q=pcall(compat,b,s)
+      if success and positiveQuest(a,q) then return true end
+    end
+  end
+  local f=S.BagFrame and S.BagFrame((b<0 or b>4) and "bank" or "inventory")
+  local g=f and f.ItemGroup
+  local item=type(g)=="table" and g.byBag and g.byBag[b] and g.byBag[b][s]
+  if item and item.GetQuestInfo then
+    local ok,a,bang=pcall(item.GetQuestInfo,item)
+    if ok and (a or bang) then return true end
+  end
+  return false
+end
+local function questTooltip(id,link,b,s)
+  if tooltipChecked[id] then return false end
+  local labels={}
+  for _,v in ipairs({ITEM_BIND_QUEST or "Quest Item",ITEM_QUEST_ITEM or "Quest Item",ITEM_STARTS_QUEST or "This Item Begins a Quest"}) do labels[v:lower()]=true end
+  if not tooltip then tooltip=CreateFrame("GameTooltip","SmartSortQuestScan",UIParent,"GameTooltipTemplate") end
+  tooltip:SetOwner(UIParent,"ANCHOR_NONE"); tooltip:ClearLines()
+  local ok=pcall(tooltip.SetBagItem,tooltip,b,s)
+  local lines=ok and tooltip:NumLines() or 0
+  local found=false
+  for i=2,lines do
+    local region=_G["SmartSortQuestScanTextLeft"..i]
+    local t=region and region:GetText()
+    if t then t=t:lower():match("^%s*(.-)%s*$"); if labels[t] or t=="quest item" or t=="this item begins a quest" or t=="starts a quest" then found=true; break end end
+  end
+  tooltip:Hide()
+  if lines>1 then tooltipChecked[id]=true end
+  return found
+end
 local inventoryRequested=false
 local bankMain= BANK_CONTAINER or -1
 local firstBank=(NUM_BAG_SLOTS or 4)+1
@@ -79,13 +126,9 @@ local function slot(b,s)
     local ok,v=pcall(C_Item.IsBound,ItemLocation:CreateFromBagAndSlot(b,s))
     if ok then bound=v end
   end
-  if C and C.GetContainerItemQuestInfo then
-    local ok,v=pcall(C.GetContainerItemQuestInfo,b,s)
-    quest=ok and type(v)=="table" and (v.isQuestItem or (tonumber(v.questID) or 0)>0)
-  elseif GetContainerItemQuestInfo then
-    local ok,v=pcall(GetContainerItemQuestInfo,b,s); quest=ok and v
-  end
   local m=meta(id,link)
+  quest=questIDs[id] or m.class==12 or m.bind==4 or questAPI(b,s)
+  if not quest then quest=questTooltip(id,link,b,s) end
   if bound==nil then bound=(m.bind==1) end
   -- Quest identity comes from the item class even when per-slot quest flags differ.
   if (m.class==12 or quest) and not questIDs[id] then questIDs[id]=true; plan=nil end
@@ -214,6 +257,19 @@ local function order()
     local a=index[bags[k]] or {}
     for j=rs and #a or 1,rs and 1 or #a,rs and -1 or 1 do out[#out+1]=a[j] end
   end
+  -- Prefer Bagnon's actual grid order when it exposes a complete view.
+  if type(group)=="table" and type(group.buttons)=="table" then
+    local visible, seenSlots={},{}
+    for _,btn in ipairs(group.buttons) do
+      if btn.GetBag and btn.GetID then
+        local b,s=btn:GetBag(),btn:GetID()
+        local v=index[b] and index[b][s]
+        local k=tostring(b)..":"..tostring(s)
+        if v and inScope(b) and not seenSlots[k] then visible[#visible+1]=v; seenSlots[k]=true end
+      end
+    end
+    if #visible==#out then out=visible end
+  end
   if (scope=="bank" and db.bankReverse) or (scope=="inventory" and db.reverse) then
     for i=1,math.floor(#out/2) do out[i],out[#out-i+1]=out[#out-i+1],out[i] end
   end
@@ -256,7 +312,17 @@ S.StackMove=stackMove
 local function desired(a)
   local d={}
   for _,v in ipairs(a) do if v.id and v.quest then questIDs[v.id]=true end end
-  for i,v in ipairs(a) do d[i]=decorate(v) end
+  local groups={}
+  for i,v in ipairs(a) do
+    d[i]=decorate(v)
+    if v.id then
+      local k=v.section..":"..v.id
+      local g=groups[k]
+      if not g then groups[k]=v else
+        v.category,v.class,v.sub,v.equip,v.name=g.category,g.class,g.sub,g.equip,g.name
+      end
+    end
+  end
   table.sort(d,less)
   local keys={}
   for i,v in ipairs(d) do keys[i]=v.key end
@@ -453,8 +519,8 @@ local function login()
   db.rules=type(db.rules)=="table" and db.rules or {}
   if db.auto==nil then db.auto=true end
   local build=select(2,GetBuildInfo())
-  if db.cacheSchema~=3 or db.cacheBuild~=build or type(db.cache)~="table" then
-    db.cache={}; db.cacheSchema=3; db.cacheBuild=build
+  if db.cacheSchema~=4 or db.cacheBuild~=build or type(db.cache)~="table" then
+    db.cache={}; db.cacheSchema=4; db.cacheBuild=build
   end
   refreshProtected(); allDirty()
   -- Prime index, without moving the inventory until login is settled.
@@ -466,6 +532,17 @@ local function login()
     elseif msg=="bank" then S.Request(true,true,"bank")
     elseif msg=="reversebank" then db.bankReverse=not db.bankReverse; S.Request(true,true,"bank")
     elseif msg=="reverse" then S.Reverse()
+    elseif msg=="inspect" then
+      local f=bagFrame("inventory"); local g=f and f.ItemGroup
+      say("Inventory inspection; yellow-border items should report quest=true.")
+      for b=0,4 do
+        if isGeneral(b) then for s=1,num(b) do
+          local v=decorate(slot(b,s))
+          if v.id then
+            print(("%d:%d  %d  %s  quest=%s class=%s bind=%s section=%d"):format(b,s,v.id,v.name,tostring(v.quest),tostring(v.m.class),tostring(v.m.bind),v.section))
+          end
+        end end
+      end
     elseif msg=="status" then
       local n=0; for _ in pairs(db.cache) do n=n+1 end
       say(last.."; cached item types: "..n.."; auto: "..tostring(db.auto))
