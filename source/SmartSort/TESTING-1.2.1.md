@@ -1,0 +1,1 @@
+1.2.1: verified source guard presence, version, toolbar icon implementation, archive members, CRC and SHA256, remote archive checksum and live manifest. Live Lua execution, Bagnon visual layout, and quest classification on the Forever client remain unverified.
