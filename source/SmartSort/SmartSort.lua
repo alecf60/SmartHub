@@ -1,4 +1,4 @@
--- SmartSort 1.2.3: deterministic inventory policy, no vendor actions.
+-- SmartSort 1.2.4: deterministic inventory policy, no vendor actions.
 local _, S = ...
 S = S or {}
 local C = C_Container
@@ -62,9 +62,10 @@ local function questTooltip(id,link,b,s)
   return found
 end
 local inventoryRequested=false
-local bankMain= BANK_CONTAINER or -1
-local firstBank=(NUM_BAG_SLOTS or 4)+1
-local lastBank=firstBank+(NUM_BANKBAGSLOTS or 7)-1
+local bankMain=(Enum and Enum.BagIndex and Enum.BagIndex.Bank) or BANK_CONTAINER or -1
+local firstBank=(Enum and Enum.BagIndex and Enum.BagIndex.BankBag_1) or (NUM_BAG_SLOTS or 4)+1
+local lastBank=(Enum and Enum.BagIndex and Enum.BagIndex.BankBag_7) or firstBank+(NUM_BANKBAGSLOTS or 7)-1
+local bankLastStatus="Bank not sorted yet"
 local function isBank(b) return type(b)=="number" and (b==bankMain or (b>=firstBank and b<=lastBank)) end
 local function inScope(b) return scope=="bank" and isBank(b) or scope=="inventory" and b>=0 and b<=4 end
 local function now() return GetTime() end
@@ -233,6 +234,11 @@ local function bagFrame(kind)
     local ok,f=pcall(addon.Frames.Get,addon.Frames,kind)
     if ok and f and f[0] then return f end
   end
+  if kind=="bank" then
+    for _,name in ipairs({"BagnonBank","BagnonFramebank","BagnonFrameBank"}) do
+      local f=_G[name]; if f and f.GetExtraButtons and f.Layout then return f end
+    end
+  end
   local prefix=kind=="bank" and "BagnonBank" or "BagnonInventory"
   for i=1,12 do
     local f=_G[prefix..i]
@@ -281,6 +287,13 @@ S.QuestGroup=questGroup
 local function decorate(v)
   if v.id and questIDs[v.id] then v.quest=true end
   v.section,v.category,v.sub=policy(v,db.rules,protected)
+  -- Bank is storage: group all non-junk gear and materials together regardless of sale intent.
+  if scope=="bank" then
+    if not v.id then v.section=4
+    elseif v.category==100 then v.section=3
+    elseif v.section==2 then v.section=1
+    else v.section=2 end
+  end
   v.name=v.m and v.m.name or ""
   v.class=v.category==100 and 0 or (v.m and v.m.class or 99)
   v.equip=v.category==100 and "" or (v.m and v.m.equip or "")
@@ -372,6 +385,7 @@ end
 local function suspend(msg)
   pending=nil; plan=nil; requested=false; halted=true
   last=msg
+  if scope=="bank" then bankLastStatus=msg end
   say(msg.."  /ss sort to retry.")
 end
 local pump
@@ -472,7 +486,7 @@ pump=function()
   for i,v in ipairs(a) do layout[i]=v.b..":"..v.s end
   local layoutKey=table.concat(layout,",")
   if S.layoutKey~=layoutKey then plan=nil; S.layoutKey=layoutKey end
-  if #a==0 then requested=false; last="No general bag slots"; if scope=="bank" then scope="inventory"; if inventoryRequested then inventoryRequested=false; S.Request(true,false,"inventory") end end; return end
+  if #a==0 then requested=false; last="No general bag slots"; if scope=="bank" then bankLastStatus="No eligible bank slots detected"; say(bankLastStatus.." (/ss bankstatus)"); scope="inventory"; if inventoryRequested then inventoryRequested=false; S.Request(true,false,"inventory") end end; return end
   if not plan then
     local p,q,n=stackMove(a)
     if p then move(p,q,n); return end
@@ -486,6 +500,7 @@ pump=function()
     if scope=="inventory" and bankOpen and bankRequested then
       bankRequested=false; scope="bank"; allDirty(); requested=true; schedule(0)
     elseif scope=="bank" then
+      bankLastStatus=last
       scope="inventory"
       if inventoryRequested then inventoryRequested=false; requested=true; schedule(0)
       else for b=0,4 do if dirty[b] and db.auto then requested=true; schedule(0); break end end end
@@ -500,8 +515,9 @@ function S.Request(full,manual,target)
   if halted then return end
   if target=="bank" then
     if not bankOpen then say("Open your bank first."); return end
-    if scope~="bank" and (requested or pending) then bankRequested=true; return end
-    if scope~="bank" then scope="bank"; plan=nil; full=true end
+    if scope~="bank" and pending then bankRequested=true; return end
+    if scope~="bank" and requested then inventoryRequested=true end
+    if scope~="bank" then scope="bank"; plan=nil; full=true; bankRequested=false end
   elseif target=="inventory" and scope=="bank" then
     for b=0,4 do dirty[b]=true end
     inventoryRequested=true
@@ -566,6 +582,12 @@ local function login()
     msg=(msg or ""):lower():match("^%s*(.-)%s*$")
     if msg=="sort" then S.Request(true,true,"inventory")
     elseif msg=="bank" then S.Request(true,true,"bank")
+    elseif msg=="bankstatus" then
+      say(bankLastStatus.."; open="..tostring(bankOpen).."; active="..scope.."; queued="..tostring(bankRequested))
+      if bankOpen then
+        for b=bankMain,bankMain do local n=num(b) or 0; print("Bank main "..b..": "..n.." slots") end
+        for b=firstBank,lastBank do local n=num(b) or 0; if n>0 then local _,family=free(b); print("Bank bag "..b..": "..n.." slots; family="..tostring(family)) end end
+      end
     elseif msg=="reversebank" then db.bankReverse=not db.bankReverse; S.Request(true,true,"bank")
     elseif msg=="reverse" then S.Reverse()
     elseif msg=="layout" then
@@ -608,7 +630,11 @@ frame:SetScript("OnEvent",function(_,event,arg,success)
   if not db then return end
   if event=="BANKFRAME_OPENED" then
     bankOpen=true; timer(0,attach); timer(.3,attach)
-    if db.auto then S.Request(true,false,"bank") end
+    if db.auto then
+      -- Bank slots can arrive after the open event; allow the UI and server data to settle.
+      timer(.25,function() if bankOpen and db.auto then S.Request(true,false,"bank") end end)
+      timer(1,function() if bankOpen and db.auto then S.Request(true,false,"bank") end end)
+    end
   elseif event=="BANKFRAME_CLOSED" then
     bankOpen=false; bankRequested=false
     for b in pairs(index) do if isBank(b) then index[b]=nil; dirty[b]=nil end end

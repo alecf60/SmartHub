@@ -154,7 +154,7 @@ function S.Toggle()
   if not panel then createPanel() end
   if panel:IsShown() then panel:Hide() else panel:Show() end
 end
-local function makeBagButton(f)
+local function makeBagButton(f,kind)
   local b=CreateFrame("Button",nil,f)
   b:SetSize(20,20); b:RegisterForClicks("LeftButtonUp","RightButtonUp")
   local bg=b:CreateTexture(nil,"BACKGROUND"); bg:SetAllPoints(); bg:SetColorTexture(.12,.085,.035,1)
@@ -169,25 +169,26 @@ local function makeBagButton(f)
   b:SetPushedTexture("Interface\\Buttons\\UI-Quickslot-Depress")
   b:SetScript("OnClick",function(_,key)
     if key=="RightButton" then S.Toggle()
-    elseif not f.IsCached or not f:IsCached() then S.Request(true,true,f.id=="bank" and "bank" or "inventory") end
+    elseif kind=="bank" then S.Request(true,true,"bank")
+    elseif not f.IsCached or not f:IsCached() then S.Request(true,true,"inventory") end
   end)
   b:SetScript("OnEnter",function(self)
     GameTooltip:SetOwner(self,"ANCHOR_TOP"); GameTooltip:SetText("SmartSort")
-    GameTooltip:AddLine(f.id=="bank" and "Left-click: sort bank" or "Left-click: sort bags",1,1,1)
+    GameTooltip:AddLine(kind=="bank" and "Left-click: sort bank" or "Left-click: sort bags",1,1,1)
     GameTooltip:AddLine("Right-click: settings",1,1,1); GameTooltip:Show()
   end)
   b:SetScript("OnLeave",function() GameTooltip:Hide() end)
   return b
 end
 local attached={}
-local function attachFrame(f)
+local function attachFrame(f,kind)
   if not f or attached[f] or InCombatLockdown() then return end
   -- Bagnon computes its menu width and search/title anchors from
   -- GetExtraButtons. Supply our button through that normal layout path.
   if type(f.GetExtraButtons)=="function" and type(f.Layout)=="function" then
-    local b=makeBagButton(f); local old=f.GetExtraButtons
+    local b=makeBagButton(f,kind); local old=f.GetExtraButtons
     local auto
-    if f.id~="bank" then
+    if kind~="bank" then
       auto=CreateFrame("CheckButton",nil,f,"UICheckButtonTemplate"); auto:SetSize(20,20)
       auto:SetScript("OnClick",function(self) S.SetAuto(self:GetChecked()) end)
       auto:SetScript("OnEnter",function(self) GameTooltip:SetOwner(self,"ANCHOR_TOP"); GameTooltip:SetText("SmartSort: automatic loot placement"); GameTooltip:AddLine("Check to automatically sort incoming items.",1,1,1); GameTooltip:Show() end)
@@ -211,6 +212,6 @@ local function attachFrame(f)
 end
 
 function S.Attach()
-  attachFrame(S.BagFrame("inventory"))
-  attachFrame(S.BagFrame("bank"))
+  attachFrame(S.BagFrame("inventory"),"inventory")
+  attachFrame(S.BagFrame("bank"),"bank")
 end

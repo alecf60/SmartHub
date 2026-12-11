@@ -13,3 +13,5 @@ Combat, cursor, merchant, trade and auction interactions defer moves. Mailbox lo
 1.2.2: restores 1.2.0 physical traversal, protects quest API calls, adds inventory toolbar auto-placement checkbox and detailed /ss status and /ss layout diagnostics.
 
 1.2.3: numbered quest items share a family sort key; move verification checks both slot item IDs and counts (and item GUIDs for swaps where available), waits for locks, and replans when links change. /ss move reports failed transaction details. Settings and toolbar unchanged.
+
+1.2.4: bank-only category grouping (junk, storage by item type, quest items, empty slots), bank slot enum discovery, delayed bank initialization and explicit bank button targeting. /ss bankstatus reports bank slot counts and last result. Inventory sorting policy is unchanged.
