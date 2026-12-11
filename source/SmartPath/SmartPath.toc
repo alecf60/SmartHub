@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: |cff55ff55SmartPath|r
 ## Notes: Standalone terrain and transportation routing (preview)
-## Version: 0.1.20
+## Version: 0.1.21
 ## SavedVariablesPerCharacter: SmartPathDB
 ## SavedVariables: SmartPathDiagnostics
 ## IconTexture: Interface\AddOns\SmartPath\Icon

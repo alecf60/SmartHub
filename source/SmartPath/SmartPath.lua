@@ -50,7 +50,7 @@ local function plan(a,b,channel)
     local old=backendCache[channel]
     if old and old.key==key and old.rev==revision and GetTime()-old.at<30 and dist(a,old.origin)<100 then return old.route,old.reason end
     local pending=backendPending[channel]
-    if not pending or pending.key~=key or pending.rev~=revision then
+    if not pending or pending.key~=key or pending.rev~=revision or dist(a,pending.origin)>=100 then
         if pending and pending.cancel then pending.cancel() end
         local request={key=key,rev=revision,channel=channel,origin=a}; backendPending[channel]=request
         local function received(r,reason)
@@ -64,7 +64,7 @@ local function plan(a,b,channel)
         if ok then request.cancel=cancel else received(nil,'Planner error: '..tostring(cancel)) end
         if backendPending[channel]~=request then local result=backendCache[channel]; return result and result.route,result and result.reason end
     end
-    if old and old.key==key and old.rev==revision then return old.route,old.reason end
+    if old and old.key==key and old.rev==revision and dist(a,old.origin)<100 then return old.route,old.reason end
     return nil,'calculating'
 end
 local function timefmt(t) return string.format('%dm %02ds',math.floor(t/60),math.floor(t%60)) end

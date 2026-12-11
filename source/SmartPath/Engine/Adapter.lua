@@ -227,7 +227,12 @@ local function key(a,b) return string.format('%d:%.6f:%.6f:%s>%d:%.6f:%.6f:%s',a
 function Adapter.Plan(a,b,db,callback)
     local cancelled=false; local job; local probes,walks={},{}; local attempts=0
     local options,unknown,settings=buildOptions(a,b,db,walks)
-    local function done(r,reason) if not cancelled then callback(r,reason) end end
+    -- A verified local route is an independent baseline, not just a graph estimate.
+    local direct, directChecked
+    local function done(r,reason)
+        if cancelled then return end
+        if direct and (not r or direct.eta<=r.eta) then callback(direct) else callback(r,reason) end
+    end
     local function publish(plan)
         if not plan then done(nil,'No available route'); return end
         local r={steps={},eta=0,estimated=false,originMap=a.map}
@@ -265,6 +270,35 @@ function Adapter.Plan(a,b,db,callback)
         job=Path.Run(function(j) return Planner.Plan(options,j) end,function(plan,err)
             if cancelled then return end
             if not plan then done(nil,err or 'No available route'); return end
+            -- A personal teleport inside the destination zone must beat a real ground route.
+            -- Only probe on demand, so ordinary local routing is not slowed down.
+            if a.map==b.map and not directChecked then
+                local usesPersonal=false
+                for _,leg in ipairs(plan.legs) do if leg.mode=='teleport' then usesPersonal=true; break end end
+                if usesPersonal then
+                    directChecked=true
+                    local from,to=world(a),world(b)
+                    job=Path.Find(from.map,from,to,function(points,cost)
+                        if cancelled then return end
+                        local last=points and points[#points]
+                        local good=last and type(cost)=='number' and cost>=0 and (last.x-to.x)^2+(last.y-to.y)^2<=30^2
+                        if good then
+                            local seconds,mode=movement(settings,cost,points.wet)
+                            local n=b.name or 'destination'
+                            local step={point=worldpoint(to,n),from=worldpoint(from,'Current location'),bends={},label=((mode=='Swim' or mode=='Aquatic Form') and 'Swim' or 'Run')..' to '..n}
+                            for i=2,#points do step.bends[#step.bends+1]=worldpoint(points[i],n) end
+                            direct={steps={step},eta=seconds,estimated=false,originMap=a.map}
+                            probes[key(from,to)]={points=points,cost=cost}
+                            walks[#walks+1]={from=from,to=to,cost=cost}
+                            solve()
+                        else
+                            -- No verified direct baseline: retain the normal terrain search.
+                            solve()
+                        end
+                    end,false,nil,true)
+                    return
+                end
+            end
             local queue={}
             local travelled=false; local personallyTeleported=false
             for _,leg in ipairs(plan.legs) do
@@ -273,7 +307,7 @@ function Adapter.Plan(a,b,db,callback)
                     if not probes[k] then
                         -- Do not block the first actionable departure on remote terrain decoding.
                         -- The graph already supplies an estimated cost; validate locally after travel.
-                        if personallyTeleported or (travelled and leg.to.kind=='goal' and a.map~=b.map) then
+                        if (personallyTeleported and not direct) or (travelled and leg.to.kind=='goal' and a.map~=b.map) then
                             probes[k]={remote=true}
                         else
                             queue[#queue+1]={leg=leg,k=k}
