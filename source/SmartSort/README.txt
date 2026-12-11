@@ -15,3 +15,5 @@ Combat, cursor, merchant, trade and auction interactions defer moves. Mailbox lo
 1.2.3: numbered quest items share a family sort key; move verification checks both slot item IDs and counts (and item GUIDs for swaps where available), waits for locks, and replans when links change. /ss move reports failed transaction details. Settings and toolbar unchanged.
 
 1.2.4: bank-only category grouping (junk, storage by item type, quest items, empty slots), bank slot enum discovery, delayed bank initialization and explicit bank button targeting. /ss bankstatus reports bank slot counts and last result. Inventory sorting policy is unchanged.
+
+1.2.5: strict inventory/bank container isolation at discovery, planning and pickup; queued sort scopes finish separately. Native right-click transfers settle before automatic sorting. Existing rules and UI unchanged.
