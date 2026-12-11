@@ -1,0 +1,1 @@
+1.2.0: 1,000 randomized duplicate-heavy permutation simulations of the selection algorithm passed; source guard checks and archive CRC/SHA checks passed. Lua runtime and live client behavior were not tested for this revision. Bank sort uses only the open character bank, no inventory transfers. Physical swaps remain sequential and acknowledged by the client.
