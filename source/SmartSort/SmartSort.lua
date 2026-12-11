@@ -16,7 +16,7 @@ local bankOpen, bankRequested, scope = false, false, "inventory"
 local questIDs, tooltipChecked = {}, {}
 local tooltip
 local function positiveQuest(a,b)
-  if type(a)=="table" then return a.isQuestItem==true or a.isQuestItem==1 or (tonumber(a.questID) or 0)>0 end
+  if type(a)=="table" then return a.isQuestItem==true or a.isQuestItem==1 or a.isQuestStarter==true or (tonumber(a.questID) or 0)>0 end
   return a==true or a==1 or (tonumber(b) or 0)>0
 end
 local function questAPI(b,s)
@@ -27,7 +27,7 @@ local function questAPI(b,s)
   end
   -- Bagnon's compatibility layer can expose quest flags that the raw client API lacks.
   if LibStub then
-    local ok,lib=pcall(LibStub,"C_Everywhere",true)
+    local ok,lib=pcall(function() return LibStub("C_Everywhere",true) end)
     local compat=ok and lib and lib.Container and lib.Container.GetContainerItemQuestInfo
     if compat and compat~=api then
       local success,a,q=pcall(compat,b,s)
@@ -37,14 +37,14 @@ local function questAPI(b,s)
   local f=S.BagFrame and S.BagFrame((b<0 or b>4) and "bank" or "inventory")
   local g=f and f.ItemGroup
   local item=type(g)=="table" and g.byBag and g.byBag[b] and g.byBag[b][s]
-  if item and item.GetQuestInfo then
+  if item and item.GetQuestInfo and (not f.IsCached or not f:IsCached(b)) then
     local ok,a,bang=pcall(item.GetQuestInfo,item)
     if ok and (a or bang) then return true end
   end
   return false
 end
 local function questTooltip(id,link,b,s)
-  if tooltipChecked[id] then return false end
+  if tooltipChecked[id] or InCombatLockdown() then return false end
   local labels={}
   for _,v in ipairs({ITEM_BIND_QUEST or "Quest Item",ITEM_QUEST_ITEM or "Quest Item",ITEM_STARTS_QUEST or "This Item Begins a Quest"}) do labels[v:lower()]=true end
   if not tooltip then tooltip=CreateFrame("GameTooltip","SmartSortQuestScan",UIParent,"GameTooltipTemplate") end
@@ -128,7 +128,7 @@ local function slot(b,s)
   end
   local m=meta(id,link)
   quest=questIDs[id] or m.class==12 or m.bind==4 or questAPI(b,s)
-  if not quest then quest=questTooltip(id,link,b,s) end
+  if not quest then local ok,v=pcall(questTooltip,id,link,b,s); quest=ok and v or false; if not ok and tooltip then tooltip:Hide() end end
   if bound==nil then bound=(m.bind==1) end
   -- Quest identity comes from the item class even when per-slot quest flags differ.
   if (m.class==12 or quest) and not questIDs[id] then questIDs[id]=true; plan=nil end
