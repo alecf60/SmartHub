@@ -1,0 +1,1 @@
+1.2.2: source checks for restored physical traversal and toolbar checkbox, ZIP member and checksum verification. Live Lua execution and sorting behavior remain unverified. Root cause is not confirmed.
