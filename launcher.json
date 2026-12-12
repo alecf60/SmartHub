@@ -1,30 +1,30 @@
 {
-  "version": "1.1.5",
-  "base_version": "1.1.4",
+  "version": "1.1.6",
+  "base_version": "1.1.5",
   "patches": [
     {
       "file": "SmartHub.py",
-      "before": "4afe31c181d77cc6644fbf72ca20ab1f0015a0bfc681c29238135079f1ead56c",
-      "after": "ecb70a39a0600b2b61329dd0290f2fcfedbe3b0c64d1639c0c160f7980273abd",
+      "before": "ecb70a39a0600b2b61329dd0290f2fcfedbe3b0c64d1639c0c160f7980273abd",
+      "after": "6913b9d8744ae0862f83d2f7e897d4591ea3bdf166ed56947a92798482fcb9fb",
       "path": "launcher/SmartHub.py"
     },
     {
       "file": "farm_service.py",
-      "before": "0b84cc4960eb44716086962108c1c1abfe93ac5cdf36e5be741212cfee81d74e",
-      "after": "b8226a891076044c5a55637dc64250d734265ab7278344a89ddc9685e816ec89",
+      "before": "b8226a891076044c5a55637dc64250d734265ab7278344a89ddc9685e816ec89",
+      "after": "07fc3d5cec65f532677949d11106da4d41d4128e496b01033cb204147615f93f",
       "path": "launcher/farm_service.py"
     },
     {
-      "file": "farm_universe.py",
-      "before": "3fe013ecb94412bfe695640a11fbd6cc2769c900ef7e7586d0542b1bbaf1c344",
-      "after": "8827222b3762b974854e8b65d267616ce6e3df9a7eeb58995c70baf9230556ae",
-      "path": "launcher/farm_universe.py"
+      "file": "farm_blizzard.py",
+      "before": "583ad274edd0e397f28338579951e0338416309372402ee4bc2296d0d5e3078a",
+      "after": "659efddcee05f80954bfea4ae87f046419bc671142bcc182b0170aaada59215a",
+      "path": "launcher/farm_blizzard.py"
     },
     {
-      "file": "farm_blizzard.py",
-      "before": "92a0c3528dfc8399d02ce16bfc2fb995b305865301a4f63e07c959b284b62dac",
-      "after": "583ad274edd0e397f28338579951e0338416309372402ee4bc2296d0d5e3078a",
-      "path": "launcher/farm_blizzard.py"
+      "file": "farm_history.py",
+      "before": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "585a43701ee9aaad5e767f9c6ed350aa8520b4bb2f5fdc84a1b9151ca9cdb003",
+      "path": "launcher/farm_history.py"
     }
   ]
 }

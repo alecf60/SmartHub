@@ -16,7 +16,7 @@ def token(client, secret):
     obj,_=fetch('https://oauth.battle.net/token',{'Authorization':'Basic '+auth,'Content-Type':'application/x-www-form-urlencoded'},urlencode({'grant_type':'client_credentials'}).encode())
     return obj['access_token']
 
-def price_book(*pages):
+def price_book(*pages, observations=None):
     book=collections.defaultdict(list); seen=set()
     for page in pages:
         if not isinstance(page.get('auctions'),list): raise ValueError('Missing auction records')
@@ -26,7 +26,9 @@ def price_book(*pages):
             seen.add(key)
             if not isinstance(q,int) or q<=0: continue
             p=a.get('unit_price') or (a.get('buyout',0)/q)
-            if p>0: book[str(item)].append((p,q))
+            if p>0:
+                book[str(item)].append((p,q))
+                if observations is not None: observations[str(key)]=(item,q,p)
     if not book: raise ValueError('Empty market; keeping previous snapshot')
     result={}
     for item, listings in book.items():
@@ -47,7 +49,9 @@ def snapshot(client,secret,house=110):
         if not h.get('Last-Modified'): raise ValueError('No source snapshot timestamp')
         dates.append(email.utils.parsedate_to_datetime(h['Last-Modified']).timestamp()); pages.append(obj)
     if max(dates)-min(dates)>7200: raise ValueError('Auction and commodity feeds too far apart')
-    return {'market':'US PvP Alliance','house_id':house,'price_source':'blizzard','timestamp':min(dates),'prices':price_book(*pages)}
+    observations={}
+    prices=price_book(*pages,observations=observations)
+    return {'market':'US PvP Alliance','house_id':house,'price_source':'blizzard','timestamp':min(dates),'prices':prices,'auction_observations':observations}
 
 def main():
     p=argparse.ArgumentParser(); p.add_argument('farms',type=Path);p.add_argument('output',type=Path);p.add_argument('--level',type=int,default=60);p.add_argument('--skill',action='append',default=[]);p.add_argument('--hourly',action='store_true');a=p.parse_args()
