@@ -1,0 +1,1 @@
+Live client checks pending: /ss defaults silent on; sort bags and bank, manually drag items, loot, toggle option off, test cursor failure and unrelated SFX. No global CVar changes. Other mute addons may conflict if client lacks mute-state query.

@@ -17,3 +17,5 @@ Combat, cursor, merchant, trade and auction interactions defer moves. Mailbox lo
 1.2.4: bank-only category grouping (junk, storage by item type, quest items, empty slots), bank slot enum discovery, delayed bank initialization and explicit bank button targeting. /ss bankstatus reports bank slot counts and last result. Inventory sorting policy is unchanged.
 
 1.2.5: strict inventory/bank container isolation at discovery, planning and pickup; queued sort scopes finish separately. Native right-click transfers settle before automatic sorting. Existing rules and UI unchanged.
+
+1.2.6: Silent sorting option (default on). Temporarily mutes inventory pickup/drop files only during SmartSort cursor moves; no global sound setting changes. Disable in /ss if the client does not support immediate sound restoration or another sound addon conflicts.

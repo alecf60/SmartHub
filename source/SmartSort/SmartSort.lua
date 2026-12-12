@@ -1,4 +1,4 @@
--- SmartSort 1.2.5: deterministic inventory policy, no vendor actions.
+-- SmartSort 1.2.6: deterministic inventory policy, no vendor actions.
 local _, S = ...
 S = S or {}
 local C = C_Container
@@ -414,6 +414,26 @@ local function schedule(delay)
   queued=true
   timer(delay or 0,function() queued=false; pump() end)
 end
+-- Only item pickup/drop files; never toggle global audio CVars.
+local function quietMove(fn)
+  if not db.silentSort or type(MuteSoundFile)~="function" or type(UnmuteSoundFile)~="function" then return fn() end
+  local muted={}
+  for id=567542,567577 do
+    local already=false
+    if type(IsSoundFileMuted)=="function" then
+      local ok,value=pcall(IsSoundFileMuted,id)
+      already=ok and value
+    end
+    if not already then
+      local ok,result=pcall(MuteSoundFile,id)
+      if ok and result~=false then muted[#muted+1]=id end
+    end
+  end
+  local ok,result=pcall(fn)
+  for _,id in ipairs(muted) do pcall(UnmuteSoundFile,id) end
+  if not ok then error(result,0) end
+  return result
+end
 local function move(p,q,merge)
   -- Last-line protection before any cursor operation, including stack merges.
   if not sameScope(p.b,q.b) then
@@ -440,6 +460,7 @@ local function move(p,q,merge)
   if merge then
     e1=signature(a.key,a.n-merge); e2=signature(b.key,b.n+merge)
   else e1,e2=b.sig,a.sig end
+  local moved=quietMove(function()
   local ok,err=pcall(pickup,a.b,a.s)
   if not ok or GetCursorInfo()~="item" then
     suspend("Client refused pickup; no further moves attempted.")
@@ -455,6 +476,9 @@ local function move(p,q,merge)
     return false
   end
   if not ok then suspend("Client refused destination; sorting stopped."); return false end
+  return true
+  end)
+  if not moved then return false end
   pending={a=a,b=b,e1=e1,e2=e2,at=now(),merge=merge,settled=0}
   last="Waiting for item move"
   dirty[a.b]=true; dirty[b.b]=true
@@ -614,6 +638,7 @@ local function login()
   db=SmartSortDB
   db.rules=type(db.rules)=="table" and db.rules or {}
   if db.auto==nil then db.auto=true end
+  if db.silentSort==nil then db.silentSort=true end
   local build=select(2,GetBuildInfo())
   if db.cacheSchema~=5 or db.cacheBuild~=build or type(db.cache)~="table" then
     db.cache={}; db.cacheSchema=5; db.cacheBuild=build
