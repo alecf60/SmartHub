@@ -31,16 +31,26 @@ local function money(n)
  return (g>0 and g..'g ' or '')..(s>0 and s..'s ' or '')..(c>0 and c..'c' or (g==0 and s==0 and '0c' or ''))
 end
 local alert=CreateFrame('Frame',nil,UIParent); alert:SetFrameStrata('HIGH'); alert:SetMovable(true); alert:SetClampedToScreen(true); alert:RegisterForDrag('LeftButton'); alert:Hide()
-local font=alert:CreateFontString(nil,'OVERLAY'); font:SetPoint('CENTER'); font:SetTextColor(1,.85,.35); font:SetJustifyH('CENTER'); font:SetShadowColor(0,0,0,1); font:SetShadowOffset(1,-1)
+local font=alert:CreateFontString(nil,'OVERLAY','GameFontNormalLarge'); font:SetPoint('CENTER'); font:SetTextColor(1,.85,.35); font:SetJustifyH('CENTER'); font:SetShadowColor(0,0,0,1); font:SetShadowOffset(1,-1)
 local function layout()
- font:SetFont(STANDARD_TEXT_FONT or 'Fonts\\FRIZQT__.TTF',db.size,'OUTLINE'); font:SetWidth(0); font:SetWidth(math.min(UIParent:GetWidth()-30,math.max(1,font:GetStringWidth()+2))); alert:SetSize(math.max(60,font:GetWidth()+16),math.max(db.size+18,font:GetStringHeight()+16))
+ local path=STANDARD_TEXT_FONT or 'Fonts\\FRIZQT__.TTF'
+ local ok,result=pcall(font.SetFont,font,path,db.size,'OUTLINE')
+ if not ok or result==false then
+  local fallback=GameFontNormalLarge and GameFontNormalLarge:GetFont()
+  if fallback then pcall(font.SetFont,font,fallback,db.size,'OUTLINE') end
+ end
+ -- The inherited font is always usable before assigning any text.
+ font:SetWidth(0);font:SetHeight(0)
+ local width=math.max(60,math.min(UIParent:GetWidth()-30,font:GetStringWidth()+16))
+ alert:SetSize(width,math.max(db.size+18,font:GetStringHeight()+16))
+ font:SetWidth(width-8)
 end
 local function position() alert:ClearAllPoints(); alert:SetPoint('CENTER',UIParent,'CENTER',db.x,db.y) end
 local function nextAlert()
  if preview or not db then return end
  current=table.remove(queue,1); elapsed=0
  if not current or not db.enabled then current=nil; alert:EnableMouse(false); alert:Hide(); return end
- font:SetText(current); layout(); position(); alert:SetAlpha(1); alert:SetFrameStrata('TOOLTIP'); alert:EnableMouse(false); alert:Show(); alert:Raise()
+ layout();font:SetText(current);layout();position();alert:SetAlpha(1);alert:SetFrameStrata('TOOLTIP');alert:SetFrameLevel(200);font:Show();alert:EnableMouse(false);alert:Show();alert:Raise()
 end
 alert:SetScript('OnUpdate',function(self,dt)
  if preview or not current then return end
@@ -143,7 +153,7 @@ local opacity=slider('overlayOpacity','Top 10 background opacity',0,1,.05,-210,f
 local kills=slider('killsPerHour','Kills per hour',30,250,5,-267)
 local hint=U.Label(settings,'GameFontHighlightSmall',15,-307,'Click Test & Move, then drag the sample text.');hint:SetWidth(340);hint:SetJustifyH('CENTER')
 local test=U.Button(settings,'Test & Move Notification',210,26,function() end);test:SetPoint('BOTTOM',0,15)
-local exclusionsButton=U.Button(settings,'Excluded items',210,25,function() if SmartFarmToggleExclusions then SmartFarmToggleExclusions() end end);exclusionsButton:SetPoint('BOTTOM',0,48)
+local exclusionsButton=U.Button(settings,'Excluded items',210,25,function() if SmartFarmToggleExclusions then SmartFarmToggleExclusions() end end);exclusionsButton:SetPoint('BOTTOM',0,48);exclusionsButton:SetFrameLevel(settings:GetFrameLevel()+15)
 local function stopPreview()
  if not preview then return end
  endDrag();savePosition();preview=false;alert:EnableMouse(false);alert:SetFrameStrata('HIGH');alert:Hide()
@@ -151,16 +161,17 @@ local function stopPreview()
 end
 local function startPreview()
  preview=true;test:SetText('Finish Positioning');hint:SetText('Drag the sample text, then click Finish Positioning.')
- font:SetText('Your Rugged Leather has sold for 12g 50s.');layout();position();alert:SetAlpha(1);alert:SetFrameStrata('TOOLTIP');alert:Raise();alert:EnableMouse(true);alert:Show()
+ layout();font:SetText('Your Rugged Leather has sold for 12g 50s.');layout();position();alert:SetAlpha(1);alert:SetFrameStrata('TOOLTIP');alert:SetFrameLevel(200);font:Show();alert:EnableMouse(true);alert:Show();alert:Raise()
  -- Keep settings controls accessible if the preview overlaps them. Only the
  -- preview is repositioned, and only when its saved location overlaps the panel.
  local ax,ay=alert:GetCenter();local sx,sy=settings:GetCenter()
  if ax and ay and sx and sy and math.abs(ax-sx)<(alert:GetWidth()+settings:GetWidth())/2 and math.abs(ay-sy)<(alert:GetHeight()+settings:GetHeight())/2 then
-  alert:ClearAllPoints();alert:SetPoint('BOTTOM',settings,'TOP',0,12)
+  alert:ClearAllPoints();alert:SetPoint('TOP',UIParent,'TOP',0,-65)
  end
  alert:SetAlpha(1);alert:Show();alert:Raise()
 
 end
+test:RegisterForClicks('LeftButtonUp');test:SetFrameLevel(settings:GetFrameLevel()+15);test:EnableMouse(true)
 test:SetScript('OnClick',function() if preview then stopPreview() else startPreview() end end)
 settings:SetScript('OnHide',stopPreview);settings:SetScript('OnShow',function() check:SetChecked(db.enabled);size.Refresh();duration.Refresh();opacity.Refresh();kills.Refresh();hint:SetText('Click Test & Move, then drag the sample text.') end)
 function SmartFarmToggleSaleSettings() if not db then return end;if settings:IsShown() then settings:Hide() else settings:Show();settings:Raise() end end
