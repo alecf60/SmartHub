@@ -1,0 +1,346 @@
+[
+  {
+    "npc_id": 741,
+    "mob": "Dreaming Whelp",
+    "zone": "Swamp of Sorrows",
+    "map_id": 1435,
+    "x": 0.126,
+    "y": 0.592,
+    "min_level": 35,
+    "max_level": 36,
+    "spawns": 6,
+    "respawn_seconds": 300,
+    "seconds_per_action": 45,
+    "coin_copper": 154.5,
+    "open_world": true,
+    "source": "Classic 1.12 fallback",
+    "partial": true,
+    "throughput_assumed": true,
+    "loot": [
+      {
+        "item_id": 4402,
+        "name": "Small Flame Sac",
+        "chance": 0.103,
+        "mean_quantity": 1,
+        "vendor_copper": 0,
+        "tradable": true,
+        "source": "Classic 1.12 fallback",
+        "requires": []
+      },
+      {
+        "item_id": 5637,
+        "name": "Large Fang",
+        "chance": 0.037,
+        "mean_quantity": 1,
+        "vendor_copper": 0,
+        "tradable": true,
+        "source": "Classic 1.12 fallback",
+        "requires": []
+      },
+      {
+        "item_id": 8146,
+        "name": "Wicked Claw",
+        "chance": 0.0099,
+        "mean_quantity": 1,
+        "vendor_copper": 0,
+        "tradable": true,
+        "source": "Classic 1.12 fallback",
+        "requires": []
+      },
+      {
+        "item_id": 1529,
+        "name": "Jade",
+        "chance": 0.0034,
+        "mean_quantity": 1.5,
+        "vendor_copper": 0,
+        "tradable": true,
+        "source": "Classic 1.12 fallback",
+        "requires": []
+      },
+      {
+        "item_id": 3864,
+        "name": "Citrine",
+        "chance": 0.0014,
+        "mean_quantity": 1,
+        "vendor_copper": 0,
+        "tradable": true,
+        "source": "Classic 1.12 fallback",
+        "requires": []
+      },
+      {
+        "item_id": 1705,
+        "name": "Lesser Moonstone",
+        "chance": 0.00083,
+        "mean_quantity": 1,
+        "vendor_copper": 0,
+        "tradable": true,
+        "source": "Classic 1.12 fallback",
+        "requires": []
+      },
+      {
+        "item_id": 8498,
+        "name": "Tiny Emerald Whelpling",
+        "chance": 0.00083,
+        "mean_quantity": 1,
+        "vendor_copper": 0,
+        "tradable": true,
+        "source": "Classic 1.12 fallback",
+        "requires": []
+      },
+      {
+        "item_id": 4234,
+        "name": "Heavy Leather",
+        "chance": 0.4,
+        "mean_quantity": 1,
+        "vendor_copper": 0,
+        "tradable": true,
+        "source": "Classic 1.12 fallback",
+        "requires": [
+          "Skinning"
+        ]
+      },
+      {
+        "item_id": 2319,
+        "name": "Medium Leather",
+        "chance": 0.33,
+        "mean_quantity": 1,
+        "vendor_copper": 0,
+        "tradable": true,
+        "source": "Classic 1.12 fallback",
+        "requires": [
+          "Skinning"
+        ]
+      },
+      {
+        "item_id": 7392,
+        "name": "Green Whelp Scale",
+        "chance": 0.19,
+        "mean_quantity": 1,
+        "vendor_copper": 0,
+        "tradable": true,
+        "source": "Classic 1.12 fallback",
+        "requires": [
+          "Skinning"
+        ]
+      },
+      {
+        "item_id": 4232,
+        "name": "Medium Hide",
+        "chance": 0.041,
+        "mean_quantity": 1,
+        "vendor_copper": 0,
+        "tradable": true,
+        "source": "Classic 1.12 fallback",
+        "requires": [
+          "Skinning"
+        ]
+      },
+      {
+        "item_id": 4235,
+        "name": "Heavy Hide",
+        "chance": 0.034,
+        "mean_quantity": 1,
+        "vendor_copper": 0,
+        "tradable": true,
+        "source": "Classic 1.12 fallback",
+        "requires": [
+          "Skinning"
+        ]
+      },
+      {
+        "item_id": 4459,
+        "name": "Brittle Dragon Bone",
+        "chance": 0.06,
+        "mean_quantity": 1,
+        "vendor_copper": 150,
+        "tradable": false,
+        "source": "Classic reference; vendor prices cross-checked",
+        "requires": []
+      },
+      {
+        "item_id": 4460,
+        "name": "Ripped Wing Webbing",
+        "chance": 0.037,
+        "mean_quantity": 1,
+        "vendor_copper": 175,
+        "tradable": false,
+        "source": "Classic reference; vendor prices cross-checked",
+        "requires": []
+      }
+    ],
+    "references": [
+      "https://database.stonetavern.app/npc/741-dreaming-whelp",
+      "https://forevergoblin.trade/mob/741-dreaming-whelp",
+      "https://keldurn.com/en/classic/db/npc/741-dreaming-whelp",
+      "https://questcorehq.com/wowdb/forever/npc/741/dreaming-whelp",
+      "https://forevergoblin.trade/mob/741-dreaming-whelp"
+    ]
+  },
+  {
+    "npc_id": 92,
+    "mob": "Rock Elemental",
+    "zone": "Badlands",
+    "map_id": 1418,
+    "x": 0.43,
+    "y": 0.821,
+    "min_level": 39,
+    "max_level": 40,
+    "spawns": 17,
+    "respawn_seconds": 300,
+    "seconds_per_action": 45,
+    "coin_copper": 0,
+    "open_world": true,
+    "source": "Classic 1.12 fallback",
+    "partial": true,
+    "throughput_assumed": true,
+    "loot": [
+      {
+        "item_id": 7067,
+        "name": "Elemental Earth",
+        "chance": 0.11,
+        "mean_quantity": 1,
+        "vendor_copper": 400,
+        "tradable": true,
+        "source": "Classic reference, corroborated by Forever observations",
+        "requires": []
+      },
+      {
+        "item_id": 7912,
+        "name": "Solid Stone",
+        "chance": 0.27,
+        "mean_quantity": 2,
+        "vendor_copper": 100,
+        "tradable": true,
+        "source": "Classic 1.12 fallback",
+        "requires": []
+      },
+      {
+        "item_id": 8150,
+        "name": "Deeprock Salt",
+        "chance": 0.22,
+        "mean_quantity": 1,
+        "vendor_copper": 250,
+        "tradable": true,
+        "source": "Classic 1.12 fallback",
+        "requires": []
+      },
+      {
+        "item_id": 3864,
+        "name": "Citrine",
+        "chance": 0.0044,
+        "mean_quantity": 1,
+        "vendor_copper": 0,
+        "tradable": true,
+        "source": "Classic 1.12 fallback",
+        "requires": []
+      },
+      {
+        "item_id": 3858,
+        "name": "Mithril Ore",
+        "chance": 0.0036,
+        "mean_quantity": 1,
+        "vendor_copper": 0,
+        "tradable": true,
+        "source": "Classic 1.12 fallback",
+        "requires": []
+      },
+      {
+        "item_id": 2772,
+        "name": "Iron Ore",
+        "chance": 0.0032,
+        "mean_quantity": 1,
+        "vendor_copper": 0,
+        "tradable": true,
+        "source": "Classic 1.12 fallback",
+        "requires": []
+      },
+      {
+        "item_id": 7909,
+        "name": "Aquamarine",
+        "chance": 0.0015,
+        "mean_quantity": 1,
+        "vendor_copper": 0,
+        "tradable": true,
+        "source": "Classic 1.12 fallback",
+        "requires": []
+      },
+      {
+        "item_id": 1529,
+        "name": "Jade",
+        "chance": 0.0014,
+        "mean_quantity": 1,
+        "vendor_copper": 0,
+        "tradable": true,
+        "source": "Classic 1.12 fallback",
+        "requires": []
+      },
+      {
+        "item_id": 2838,
+        "name": "Heavy Stone",
+        "chance": 0.0012,
+        "mean_quantity": 1,
+        "vendor_copper": 0,
+        "tradable": true,
+        "source": "Classic 1.12 fallback",
+        "requires": []
+      },
+      {
+        "item_id": 3830,
+        "name": "Recipe: Elixir of Fortitude",
+        "chance": 0.0002,
+        "mean_quantity": 1,
+        "vendor_copper": 0,
+        "tradable": true,
+        "source": "Classic 1.12 fallback",
+        "requires": []
+      },
+      {
+        "item_id": 4299,
+        "name": "Pattern: Guardian Armor",
+        "chance": 0.0002,
+        "mean_quantity": 1,
+        "vendor_copper": 0,
+        "tradable": true,
+        "source": "Classic 1.12 fallback",
+        "requires": []
+      },
+      {
+        "item_id": 4784,
+        "name": "Lifeless Stone",
+        "chance": 0.57,
+        "mean_quantity": 1,
+        "vendor_copper": 360,
+        "tradable": false,
+        "source": "Classic reference; vendor prices cross-checked",
+        "requires": []
+      },
+      {
+        "item_id": 4553,
+        "name": "Jagged Piece of Stone",
+        "chance": 0.4,
+        "mean_quantity": 1,
+        "vendor_copper": 411,
+        "tradable": false,
+        "source": "Classic reference; vendor prices cross-checked",
+        "requires": []
+      },
+      {
+        "item_id": 4552,
+        "name": "Smooth Stone Chip",
+        "chance": 0.16,
+        "mean_quantity": 1,
+        "vendor_copper": 530,
+        "tradable": false,
+        "source": "Classic reference; vendor prices cross-checked",
+        "requires": []
+      }
+    ],
+    "references": [
+      "https://database.stonetavern.app/npc/92-rock-elemental",
+      "https://forevergoblin.trade/farming/badlands/rock-elemental-43-82",
+      "https://www.foreverdroprate.com/items/7067",
+      "https://questcorehq.com/wowdb/forever/npc/92/rock-elemental",
+      "https://forevergoblin.trade/mob/92-rock-elemental"
+    ]
+  }
+]

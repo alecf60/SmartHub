@@ -1,3 +1,36 @@
 {
-  "version": "1.1.0"
+  "version": "1.1.1",
+  "base_version": "1.1.0",
+  "patches": [
+    {
+      "file": "SmartHub.py",
+      "before": "58894d3976e3b3a8d491d6b1d5909d6e069640e0dce6fdc9643732113796cb62",
+      "after": "01fda019d344bea51647be5de27b87ce6e9f249a13d7d9cbfd0ac8836cb37c6e",
+      "path": "launcher/SmartHub.py"
+    },
+    {
+      "file": "farm_service.py",
+      "before": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "ade5945aaf4ba577dd3fe1271f17be732b7e27a9df6935f8dddc62a6cf43d4f0",
+      "path": "launcher/farm_service.py"
+    },
+    {
+      "file": "farm_blizzard.py",
+      "before": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "92a0c3528dfc8399d02ce16bfc2fb995b305865301a4f63e07c959b284b62dac",
+      "path": "launcher/farm_blizzard.py"
+    },
+    {
+      "file": "farm_rank.py",
+      "before": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "6eaef44674fc2bb5c2eef01b35343b7f3347301166269423fb73b6037d8614c0",
+      "path": "launcher/farm_rank.py"
+    },
+    {
+      "file": "farm_catalog.json",
+      "before": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "b63e4e9128c3f09dcc71837dd0c57b92f06730a7c19c4aceb7c4619aed4ffbd4",
+      "path": "launcher/farm_catalog.json"
+    }
+  ]
 }
