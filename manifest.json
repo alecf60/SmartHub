@@ -31,5 +31,14 @@
       "path": "icons/SmartSort.png",
       "sha256": "0e16eec8f14ab77c9502ec1ba7c046bd60bdecedf03ec5646ed18cbc3f20515e"
     }
+  },
+  "SmartFarm": {
+    "version": "0.0.8",
+    "path": "releases/SmartFarm-0.0.8.zip",
+    "sha256": "58c6d423c8165fa01e9e736b0381577a6f5f600b3505d45692c4f0a009dba2de",
+    "icon": {
+      "path": "icons/SmartFarm.png",
+      "sha256": "689bbf90df0cf9287f89a6eaeaa63983361c5d8b778f53866950cba25f5bb68a"
+    }
   }
 }
