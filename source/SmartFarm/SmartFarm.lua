@@ -49,6 +49,57 @@ end
 local scroll=CreateFrame('ScrollFrame','SmartFarmRankScroll',f,'UIPanelScrollFrameTemplate');scroll:SetPoint('TOPLEFT',10,-80);scroll:SetPoint('BOTTOMRIGHT',-28,20)
 local content=CreateFrame('Frame',nil,scroll);content:SetSize(350,220);scroll:SetScrollChild(content)
 local rows={};local displayed={};local rowHeight=22
+-- Native item tooltip plus a separate farming tooltip, both owned by the row.
+local farmTip=CreateFrame('GameTooltip','SmartFarmInfoTooltip',UIParent,'GameTooltipTemplate')
+farmTip:Hide()
+local hoverRow
+local function hideFarmTips()
+ if hoverRow and GameTooltip:IsOwned(hoverRow) then GameTooltip:Hide() end
+ farmTip:Hide();hoverRow=nil
+end
+local function showFarmTips(row)
+ local v=row.value;if not v then hideFarmTips();return end
+ hideFarmTips();hoverRow=row
+ local rightSpace=UIParent:GetWidth()-(row:GetRight() or 0)
+ local leftSpace=row:GetLeft() or 0
+ local right=rightSpace>=580 or rightSpace>=leftSpace
+ GameTooltip:SetOwner(row,'ANCHOR_NONE')
+ GameTooltip:ClearAllPoints()
+ if right then GameTooltip:SetPoint('TOPLEFT',row,'TOPRIGHT',8,0) else GameTooltip:SetPoint('TOPRIGHT',row,'TOPLEFT',-8,0) end
+ GameTooltip:SetClampedToScreen(true)
+ local ok=false
+ if GameTooltip.SetItemByID then ok=pcall(GameTooltip.SetItemByID,GameTooltip,v.item_id) end
+ if not ok then ok=pcall(GameTooltip.SetHyperlink,GameTooltip,'item:'..v.item_id) end
+ if not ok or GameTooltip:NumLines()==0 then
+  GameTooltip:SetText(v.name);GameTooltip:AddLine('Item information loading...',.7,.7,.7)
+  if C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID,v.item_id) end
+ end
+ GameTooltip:Show()
+ farmTip:SetOwner(row,'ANCHOR_NONE');farmTip:ClearAllPoints()
+ farmTip:SetText(v.name)
+ farmTip:AddLine(v.zone..' - '..v.mob,1,1,1,true)
+ farmTip:AddLine(string.format('Level %d-%d | Drop %.1f%%',v.min_level,v.max_level,v.chance*100))
+ farmTip:AddLine('AH price: '..coin(v.price),1,1,1)
+ farmTip:AddLine('Estimated farm income: '..coin(v.gph*10000)..'/hr',1,.82,.35)
+ farmTip:AddLine('Left click: navigate',.4,1,.4)
+ farmTip:AddLine('Right click: exclude item',1,.65,.3)
+ farmTip:SetClampedToScreen(true)
+ farmTip:Show()
+ -- Place side by side when they fit, otherwise stack directly together.
+ local needed=GameTooltip:GetWidth()+farmTip:GetWidth()+16
+ if right and rightSpace>=needed then farmTip:SetPoint('TOPLEFT',GameTooltip,'TOPRIGHT',4,0)
+ elseif not right and leftSpace>=needed then farmTip:SetPoint('TOPRIGHT',GameTooltip,'TOPLEFT',-4,0)
+ elseif (GameTooltip:GetBottom() or 0)>=farmTip:GetHeight()+4 then
+  if right then farmTip:SetPoint('TOPLEFT',GameTooltip,'BOTTOMLEFT',0,-4) else farmTip:SetPoint('TOPRIGHT',GameTooltip,'BOTTOMRIGHT',0,-4) end
+ else
+  if right then farmTip:SetPoint('BOTTOMLEFT',GameTooltip,'TOPLEFT',0,4) else farmTip:SetPoint('BOTTOMRIGHT',GameTooltip,'TOPRIGHT',0,4) end
+ end
+end
+local itemInfo=CreateFrame('Frame')
+itemInfo:RegisterEvent('GET_ITEM_INFO_RECEIVED')
+itemInfo:SetScript('OnEvent',function(_,_,id,success)
+ if success and hoverRow and hoverRow.value and tonumber(id)==hoverRow.value.item_id and hoverRow:IsMouseOver() then showFarmTips(hoverRow) end
+end)
 local function blacklist()
  local d=SmartFarmSaleDB;if not d then return {} end;d.blacklist=d.blacklist or {};return d.blacklist
 end
@@ -61,9 +112,10 @@ for i=1,10 do
  local name=label(b,'GameFontHighlightSmall',42,-4);name:SetJustifyH('LEFT');name:SetWordWrap(false)
  local price=label(b,'GameFontHighlightSmall',0,0);price:SetJustifyH('RIGHT');price:SetWordWrap(false)
  local gold=label(b,'GameFontNormalSmall',0,0);gold:SetJustifyH('RIGHT');gold:SetWordWrap(false)
- b:RegisterForClicks('LeftButtonUp','RightButtonUp');b:SetScript('OnClick',function(self,button) if self.value then if button=='RightButton' then exclude(self.value);GameTooltip:Hide() else pin(self.value) end end end)
- b:SetScript('OnEnter',function(self) local v=self.value;if not v then return end;GameTooltip:SetOwner(self,'ANCHOR_RIGHT');GameTooltip:SetText(v.name);GameTooltip:AddLine(v.zone..' - '..v.mob,1,1,1,true);GameTooltip:AddLine(string.format('Level %d-%d | Drop %.1f%%',v.min_level,v.max_level,v.chance*100));GameTooltip:AddLine('AH price: '..coin(v.price),1,1,1);GameTooltip:AddLine('Estimated farm income: '..coin(v.gph*10000)..'/hr',1,.82,.35);GameTooltip:AddLine('Left click: navigate',.4,1,.4);GameTooltip:AddLine('Right click: exclude item',1,.65,.3);GameTooltip:Show() end)
- b:SetScript('OnLeave',function() GameTooltip:Hide() end)
+ b:RegisterForClicks('LeftButtonUp','RightButtonUp');b:SetScript('OnClick',function(self,button) if self.value then if button=='RightButton' then hideFarmTips();exclude(self.value) else pin(self.value) end end end)
+ b:SetScript('OnEnter',showFarmTips)
+ b:SetScript('OnLeave',hideFarmTips)
+ b:HookScript('OnHide',function(self) if hoverRow==self then hideFarmTips() end end)
  rows[i]={b=b,n=n,icon=icon,name=name,price=price,gold=gold};b:Hide()
 end
 local function prefs() return SmartFarmSaleDB end
@@ -114,6 +166,7 @@ local function layout()
  content:SetHeight(math.max(1,#displayed*rowHeight));local max=math.max(0,content:GetHeight()-scroll:GetHeight());if scroll:GetVerticalScroll()>max then scroll:SetVerticalScroll(max) end
 end
 function SmartFarmRefreshRanks()
+ hideFarmTips()
  local d=prefs();local rate=d and d.killsPerHour or 80;local blocked=blacklist();displayed={}
  for _,original in ipairs(data.rows or {}) do
   local v={};for k,x in pairs(original) do v[k]=x end
@@ -143,7 +196,7 @@ local function setOverlayWanted(wanted)
 end
 f:SetScript('OnShow',function() removeEscapeRegistration();local d=prefs();if d then U.OverlayOpacity(d.overlayOpacity or .85) end;SmartFarmRefreshRanks() end)
 -- Loading screens and UI teardown must never change the user's preference.
-f:SetScript('OnHide',nil)
+f:SetScript('OnHide',hideFarmTips)
 f.close:SetScript('OnClick',function() setOverlayWanted(false) end)
 SLASH_SMARTFARM1='/sf';SlashCmdList.SMARTFARM=function(msg) if msg=='settings' then SmartFarmToggleSaleSettings() elseif msg=='excluded' then SmartFarmToggleExclusions() else setOverlayWanted(true) end end
 local function usable(snapshot)
