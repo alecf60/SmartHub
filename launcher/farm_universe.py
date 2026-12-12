@@ -128,6 +128,19 @@ def reliable_rate(db,table,npc,item,ch):
     if p>=.99: return None
     return p
 
+def market_eligible(meta,info,price):
+    # Item class is the client ItemClass ID (index 4), quality is index 1.
+    # Poor-quality junk is vendor-only, irrespective of posted prices.
+    if len(meta)<5 or meta[1] not in (1,2,3,4,5,6,7,8): return False
+    if isinstance(info,list) and info and info[0] in (1,4,5): return False
+    # Repeatable consumables, reagents, gems and trade goods have priority.
+    # Do not project auction revenue for equipment, recipes or miscellaneous
+    # collectibles without actual sales evidence (the current feed has none).
+    if meta[4] not in (0,3,5,7): return False
+    # No single-listing or single-stack price is sufficient evidence.
+    if price.get('nearby_listings',0)<3 or price.get('nearby_units',0)<10: return False
+    return price.get('unit_copper',0)>0
+
 def catalog(db,prices,level,skills):
     loot=collections.defaultdict(dict); eligible=set()
     for table,required in (('drop',[]),('skin',['Skinning'])):
@@ -138,7 +151,7 @@ def catalog(db,prices,level,skills):
             vendor=db.get('iprice',{}).get(item,[0,0])
             vendor=vendor[1] if isinstance(vendor,list) and len(vendor)>1 else 0
             info=db.get('iinfo',{}).get(item,[])
-            tradable=not (isinstance(info,list) and info and info[0] in (1,4,5))
+            tradable=market_eligible(meta,info,prices.get(item,{}))
             # Repeated records for the same NPC in one loot channel are not extra drops.
             channels={}
             for npc,ch in pairs(rows):

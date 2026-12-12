@@ -31,12 +31,11 @@ def price_book(*pages):
     result={}
     for item, listings in book.items():
         listings.sort(); supply=sum(q for _,q in listings)
-        # Volume-weighted tenth percentile to reduce impact of single bait listings.
-        threshold=max(1,supply*.10); count=0
-        for p,q in listings:
-            count+=q
-            if count>=threshold: break
-        floor=listings[0][0]; result[item]={'unit_copper':p,'listed_units':supply,'floor_copper':floor,'floor_units':sum(q for value,q in listings if value==floor)}
+        # Use the actual lowest buyout, never an inflated volume-weighted quote.
+        # Multiple nearby listings and units are evidence of market depth, not sales.
+        floor=listings[0][0]
+        nearby=[(p,q) for p,q in listings if p<=floor*1.5]
+        result[item]={'unit_copper':floor,'listed_units':supply,'floor_copper':floor,'floor_units':sum(q for value,q in listings if value==floor),'nearby_listings':len(nearby),'nearby_units':sum(q for _,q in nearby)}
     return result
 
 def snapshot(client,secret,house=110):
