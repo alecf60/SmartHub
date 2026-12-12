@@ -1,5 +1,14 @@
 local U=SmartFarmUI
 local f=U.Panel('SmartFarmWindow',390,310,'MEDIUM')
+-- Only the explicit close button may dismiss the farm overlay.
+local function removeEscapeRegistration()
+ if type(UISpecialFrames)=='table' then
+  for i=#UISpecialFrames,1,-1 do
+   if UISpecialFrames[i]=='SmartFarmWindow' then table.remove(UISpecialFrames,i) end
+  end
+ end
+end
+removeEscapeRegistration()
 local label=U.Label
 local title=label(f.head,'GameFontNormal',7,-8,'SmartFarm | Top 10')
 local status=label(f,'GameFontDisableSmall',12,-43)
@@ -112,11 +121,11 @@ local function setOverlayWanted(wanted)
  local d=prefs();if d then d.overlayShown=wanted end
  if wanted then f:Show() else f:Hide() end
 end
-f:SetScript('OnShow',function() local d=prefs();if d then U.OverlayOpacity(d.overlayOpacity or .85) end;SmartFarmRefreshRanks() end)
+f:SetScript('OnShow',function() removeEscapeRegistration();local d=prefs();if d then U.OverlayOpacity(d.overlayOpacity or .85) end;SmartFarmRefreshRanks() end)
 -- Loading screens and UI teardown must never change the user's preference.
 f:SetScript('OnHide',nil)
 f.close:SetScript('OnClick',function() setOverlayWanted(false) end)
-SLASH_SMARTFARM1='/sf';SlashCmdList.SMARTFARM=function(msg) if msg=='settings' then SmartFarmToggleSaleSettings() elseif msg=='excluded' then SmartFarmToggleExclusions() else local d=prefs();setOverlayWanted(not (d and d.overlayShown==true)) end end
+SLASH_SMARTFARM1='/sf';SlashCmdList.SMARTFARM=function(msg) if msg=='settings' then SmartFarmToggleSaleSettings() elseif msg=='excluded' then SmartFarmToggleExclusions() else setOverlayWanted(true) end end
 local function usable(snapshot)
  return type(snapshot)=='table' and type(snapshot.timestamp)=='number' and snapshot.timestamp>0 and type(snapshot.rows)=='table' and #snapshot.rows>0
 end
@@ -131,6 +140,6 @@ local login=CreateFrame('Frame');login:RegisterEvent('PLAYER_LOGIN');login:SetSc
  SmartFarmRefreshRanks();if d.overlayShown==nil then d.overlayShown=true end;setOverlayWanted(d.overlayShown==true)
 end) end)
 local entering=CreateFrame('Frame');entering:RegisterEvent('PLAYER_ENTERING_WORLD');entering:SetScript('OnEvent',function()
- C_Timer.After(0,function() local d=prefs();if d and d.overlayShown==true then f:Show() end end)
+ C_Timer.After(0,function() removeEscapeRegistration();local d=prefs();if d and d.overlayShown==true then f:Show() end end)
 end)
 
