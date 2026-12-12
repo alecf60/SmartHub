@@ -5,6 +5,7 @@ from urllib.error import HTTPError
 import hub_update
 import farm_blizzard
 import farm_rank
+import farm_universe
 SERVICE='SmartHub-SmartFarm'
 HOUSE=110
 LOCK=threading.RLock()
@@ -77,8 +78,8 @@ class Service:
         def worker():
             try:
                 data=farm_blizzard.snapshot(*auth,HOUSE)
-                data['farms']=json.loads(Path(__file__).with_name('farm_catalog.json').read_text(encoding='utf-8'))
-                rows=farm_rank.rank(data,level,skills)
+                data['farms']=list(farm_universe.catalog(farm_universe.database(self.root),data['prices'],level,skills))
+                rows=farm_rank.rank(data,level,skills)[:10]
                 if not rows: raise ValueError('No eligible priced farms')
                 payload=('SmartFarmData = '+farm_rank.lua({'timestamp':data['timestamp'],'rows':rows})+'\n').encode('ascii')
                 with LOCK:
@@ -89,7 +90,7 @@ class Service:
                         raise ValueError('Older snapshot')
                     hub_update.atomic(cache_path(self.root),payload)
                     hub_update.atomic(addon/'Data.lua',payload)
-                self.status='Market updated: '+time.strftime('%I:%M %p')+' | /reload in WoW'
+                self.status='Evaluated '+str(len(data['farms']))+' farms | '+time.strftime('%I:%M %p')+' | /reload in WoW'
                 self.next=time.monotonic()+INTERVAL
             except HTTPError as e:
                 self.status=f'Market refresh failed (HTTP {e.code}); retained previous data'; self.next=time.monotonic()+RETRY
