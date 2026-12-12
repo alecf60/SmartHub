@@ -108,9 +108,15 @@ local grip=CreateFrame('Button',nil,f);grip:SetSize(18,18);grip:SetPoint('BOTTOM
 f:SetScript('OnSizeChanged',layout)
 saleButton=U.Button(f.head,'Settings',76,23,function() SmartFarmToggleSaleSettings() end);saleButton:SetPoint('RIGHT',f.close,'LEFT',-3,0);saleButton:SetFrameLevel(f.head:GetFrameLevel()+5);saleButton:RegisterForClicks('LeftButtonUp');saleButton:EnableMouse(true)
 f.close:SetFrameLevel(f:GetFrameLevel()+21)
-f:SetScript('OnShow',function() local d=prefs();if d then U.OverlayOpacity(d.overlayOpacity or .85);d.overlayShown=true end;SmartFarmRefreshRanks() end)
-f:SetScript('OnHide',function() local d=prefs();if d then d.overlayShown=false end end)
-SLASH_SMARTFARM1='/sf';SlashCmdList.SMARTFARM=function(msg) if msg=='settings' then SmartFarmToggleSaleSettings() elseif msg=='excluded' then SmartFarmToggleExclusions() elseif f:IsShown() then f:Hide() else f:Show() end end
+local function setOverlayWanted(wanted)
+ local d=prefs();if d then d.overlayShown=wanted end
+ if wanted then f:Show() else f:Hide() end
+end
+f:SetScript('OnShow',function() local d=prefs();if d then U.OverlayOpacity(d.overlayOpacity or .85) end;SmartFarmRefreshRanks() end)
+-- Loading screens and UI teardown must never change the user's preference.
+f:SetScript('OnHide',nil)
+f.close:SetScript('OnClick',function() setOverlayWanted(false) end)
+SLASH_SMARTFARM1='/sf';SlashCmdList.SMARTFARM=function(msg) if msg=='settings' then SmartFarmToggleSaleSettings() elseif msg=='excluded' then SmartFarmToggleExclusions() else local d=prefs();setOverlayWanted(not (d and d.overlayShown==true)) end end
 local function usable(snapshot)
  return type(snapshot)=='table' and type(snapshot.timestamp)=='number' and snapshot.timestamp>0 and type(snapshot.rows)=='table' and #snapshot.rows>0
 end
@@ -122,5 +128,9 @@ local login=CreateFrame('Frame');login:RegisterEvent('PLAYER_LOGIN');login:SetSc
  cachedMarket=usable(data) and data~=incoming
  f:SetSize(math.max(180,math.min(760,tonumber(d.overlayW) or 390)),math.max(140,math.min(600,tonumber(d.overlayH) or 310)))
  if d.overlayX and d.overlayY then f:ClearAllPoints();f:SetPoint('CENTER',UIParent,'CENTER',d.overlayX,d.overlayY) end
- SmartFarmRefreshRanks();if d.overlayShown then f:Show() end
+ SmartFarmRefreshRanks();if d.overlayShown==nil then d.overlayShown=true end;setOverlayWanted(d.overlayShown==true)
 end) end)
+local entering=CreateFrame('Frame');entering:RegisterEvent('PLAYER_ENTERING_WORLD');entering:SetScript('OnEvent',function()
+ C_Timer.After(0,function() local d=prefs();if d and d.overlayShown==true then f:Show() end end)
+end)
+
