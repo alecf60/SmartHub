@@ -90,7 +90,7 @@ class Service:
                     if len(chosen)>=500: break
                 rows=chosen
                 if not rows: raise ValueError('No eligible priced farms')
-                payload=('SmartFarmData = '+farm_rank.lua({'timestamp':data['timestamp'],'rows':rows})+'\n').encode('ascii')
+                payload=('SmartFarmData = '+farm_rank.lua({'timestamp':data['timestamp'],'rows':rows,'rate_model':2})+'\n').encode('ascii')
                 with LOCK:
                     if generation!=self.generation or not (addon/'SmartFarm.toc').is_file(): return
                     # Reject older source snapshots rather than overwriting fresher rankings.

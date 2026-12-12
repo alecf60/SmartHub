@@ -100,6 +100,34 @@ def locations(db,key,index):
             anchor=min(nearby,key=lambda p:(p[0]-cx)**2+(p[1]-cy)**2)
             yield ui,anchor[0],anchor[1],len(nearby)
 
+# A reported 100% can be a single observed kill, not a guaranteed drop.
+# Use a one-sided 95% Wilson lower estimate for uncertain observed rates.
+# This is a conservative ranking estimate, not an assertion of the true rate.
+def lower_rate(hits, trials):
+    z=1.6448536269514722
+    p=hits/trials
+    return max(0,(p+z*z/(2*trials)-z*math.sqrt(p*(1-p)/trials+z*z/(4*trials*trials)))/(1+z*z/trials))
+
+def reliable_rate(db,table,npc,item,ch):
+    if isinstance(ch,bool) or not isinstance(ch,(int,float)) or not math.isfinite(ch) or not 0<ch<=10000:
+        return None
+    p=ch/10000
+    sample=db.get('seen',{}).get('c'+npc,{}).get(item) if table=='drop' else None
+    if isinstance(sample,list) and len(sample)>=2:
+        hits,trials=sample[:2]
+        if all(isinstance(x,(int,float)) and not isinstance(x,bool) and math.isfinite(x) for x in (hits,trials)) and trials>0 and 0<=hits<=trials:
+            observed=hits/trials
+            # A tiny third-party sample may not have replaced a reference rate.
+            # Only use matching observations or audit an otherwise suspicious guarantee.
+            if abs(observed-p)<=max(.0001,.51/trials) or p>=.99:
+                if trials<20 and p>=.99: return None
+                if hits<=0: return None
+                return min(p,lower_rate(hits,trials))
+    # No sample denominator for skinning in this upstream release.
+    # Do not monetize near-guaranteed rates that cannot be verified.
+    if p>=.99: return None
+    return p
+
 def catalog(db,prices,level,skills):
     loot=collections.defaultdict(dict); eligible=set()
     for table,required in (('drop',[]),('skin',['Skinning'])):
@@ -111,16 +139,24 @@ def catalog(db,prices,level,skills):
             vendor=vendor[1] if isinstance(vendor,list) and len(vendor)>1 else 0
             info=db.get('iinfo',{}).get(item,[])
             tradable=not (isinstance(info,list) and info and info[0] in (1,4,5))
+            # Repeated records for the same NPC in one loot channel are not extra drops.
+            channels={}
             for npc,ch in pairs(rows):
-                if not isinstance(ch,(int,float)) or not 0<ch<=10000: continue
-                # Unknown stack quantity is conservatively one; probability is not a quantity.
-                # Merge ordinary and skinning expected quantities for identical items.
+                if isinstance(ch,(int,float)) and not isinstance(ch,bool) and math.isfinite(ch) and 0<ch<=10000:
+                    channels[npc]=min(ch,channels.get(npc,ch))
+            for npc,ch in channels.items():
+                p=reliable_rate(db,table,npc,item,ch)
+                if p is None or p<=0: continue
+                # Ordinary loot and skinning are separate opportunities. With
+                # unknown correlation use the larger probability as a conservative
+                # bound, while preserving the sum of expected item quantities.
                 entry=loot[npc].get(item)
                 if entry:
-                    total=entry['chance']*entry['mean_quantity']+ch/10000
-                    entry['chance']=min(1,total);entry['mean_quantity']=total/entry['chance']
+                    total=entry['chance']*entry['mean_quantity']+p
+                    entry['chance']=max(entry['chance'],p)
+                    entry['mean_quantity']=total/entry['chance']
                 else:
-                    loot[npc][item]=dict(item_id=int(item),name=meta[0],chance=ch/10000,mean_quantity=1,vendor_copper=max(0,vendor or 0),tradable=tradable,source='ForeverDB mixed reference and observed data',requires=[])
+                    loot[npc][item]=dict(item_id=int(item),name=meta[0],chance=p,mean_quantity=1,vendor_copper=max(0,vendor or 0),tradable=tradable,source='ForeverDB conservative drop estimate',requires=[])
                 if tradable and prices.get(item,{}).get('unit_copper',0)*.95>max(0,vendor or 0): eligible.add(npc)
     index=map_index(db)
     for npc in sorted(eligible):
