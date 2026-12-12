@@ -5,7 +5,7 @@ from tkinter import ttk, filedialog, messagebox, simpledialog
 import reporting
 import hub_update
 import farm_service
-HUB_VERSION="1.1.2"
+HUB_VERSION="1.1.3"
 ROOT=Path(os.environ.get('LOCALAPPDATA',str(Path.home())))/'SmartHub'
 ROOT.mkdir(parents=True,exist_ok=True)
 logging.basicConfig(filename=ROOT/'hub.log',level=logging.INFO,format='%(asctime)s %(levelname)s %(message)s')

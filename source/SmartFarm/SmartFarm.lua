@@ -20,18 +20,47 @@ end
 local scroll=CreateFrame('ScrollFrame','SmartFarmRankScroll',f,'UIPanelScrollFrameTemplate');scroll:SetPoint('TOPLEFT',10,-80);scroll:SetPoint('BOTTOMRIGHT',-28,20)
 local content=CreateFrame('Frame',nil,scroll);content:SetSize(350,220);scroll:SetScrollChild(content)
 local rows={};local displayed={};local rowHeight=22
+local function blacklist()
+ local d=SmartFarmSaleDB;if not d then return {} end;d.blacklist=d.blacklist or {};return d.blacklist
+end
+local function exclude(v)
+ blacklist()[tostring(v.item_id)]=v.name;SmartFarmRefreshRanks()
+end
 for i=1,10 do
  local b=CreateFrame('Button',nil,content);b:SetPoint('TOPLEFT',0,-(i-1)*22);b:SetHeight(22);b:SetHighlightTexture('Interface\\QuestFrame\\UI-QuestTitleHighlight','ADD')
  local n=label(b,'GameFontHighlightSmall',0,-4,i..'.');local icon=b:CreateTexture(nil,'ARTWORK');icon:SetSize(17,17);icon:SetPoint('LEFT',20,0)
  local name=label(b,'GameFontHighlightSmall',42,-4);name:SetJustifyH('LEFT');name:SetWordWrap(false)
  local price=label(b,'GameFontHighlightSmall',0,0);price:SetJustifyH('RIGHT');price:SetWordWrap(false)
  local gold=label(b,'GameFontNormalSmall',0,0);gold:SetJustifyH('RIGHT');gold:SetWordWrap(false)
- b:SetScript('OnClick',function(self) if self.value then pin(self.value) end end)
- b:SetScript('OnEnter',function(self) local v=self.value;if not v then return end;GameTooltip:SetOwner(self,'ANCHOR_RIGHT');GameTooltip:SetText(v.name);GameTooltip:AddLine(v.zone..' - '..v.mob,1,1,1,true);GameTooltip:AddLine(string.format('Level %d-%d | Drop %.1f%%',v.min_level,v.max_level,v.chance*100));GameTooltip:AddLine('AH price: '..coin(v.price),1,1,1);GameTooltip:AddLine('Estimated farm income: '..coin(v.gph*10000)..'/hr',1,.82,.35);GameTooltip:AddLine('Click to navigate',.4,1,.4);GameTooltip:Show() end)
+ b:RegisterForClicks('LeftButtonUp','RightButtonUp');b:SetScript('OnClick',function(self,button) if self.value then if button=='RightButton' then exclude(self.value);GameTooltip:Hide() else pin(self.value) end end end)
+ b:SetScript('OnEnter',function(self) local v=self.value;if not v then return end;GameTooltip:SetOwner(self,'ANCHOR_RIGHT');GameTooltip:SetText(v.name);GameTooltip:AddLine(v.zone..' - '..v.mob,1,1,1,true);GameTooltip:AddLine(string.format('Level %d-%d | Drop %.1f%%',v.min_level,v.max_level,v.chance*100));GameTooltip:AddLine('AH price: '..coin(v.price),1,1,1);GameTooltip:AddLine('Estimated farm income: '..coin(v.gph*10000)..'/hr',1,.82,.35);GameTooltip:AddLine('Left click: navigate',.4,1,.4);GameTooltip:AddLine('Right click: exclude item',1,.65,.3);GameTooltip:Show() end)
  b:SetScript('OnLeave',function() GameTooltip:Hide() end)
  rows[i]={b=b,n=n,icon=icon,name=name,price=price,gold=gold};b:Hide()
 end
 local function prefs() return SmartFarmSaleDB end
+local exclusions=U.Panel('SmartFarmExclusions',340,300,'FULLSCREEN_DIALOG')
+label(exclusions.head,'GameFontNormal',10,-8,'Excluded items')
+local exScroll=CreateFrame('ScrollFrame',nil,exclusions,'UIPanelScrollFrameTemplate');exScroll:SetPoint('TOPLEFT',12,-42);exScroll:SetPoint('BOTTOMRIGHT',-30,15)
+local exContent=CreateFrame('Frame',nil,exScroll);exContent:SetSize(290,1);exScroll:SetScrollChild(exContent)
+local exRows={}
+local function refreshExclusions()
+ local entries={};for id,name in pairs(blacklist()) do entries[#entries+1]={id=id,name=name} end
+ table.sort(entries,function(a,b) return a.name<b.name end)
+ for i,e in ipairs(entries) do
+  local r=exRows[i]
+  if not r then
+   r=CreateFrame('Frame',nil,exContent);r:SetSize(290,27)
+   r.name=label(r,'GameFontHighlightSmall',0,-7);r.name:SetWidth(195);r.name:SetWordWrap(false)
+   r.restore=U.Button(r,'Restore',75,24,function() end);r.restore:SetPoint('RIGHT',0,0)
+   exRows[i]=r
+  end
+  r:SetPoint('TOPLEFT',0,-(i-1)*28);r.name:SetText(e.name);r.restore:SetScript('OnClick',function() blacklist()[e.id]=nil;SmartFarmRefreshRanks();refreshExclusions() end);r:Show()
+ end
+ for i=#entries+1,#exRows do exRows[i]:Hide() end
+ exContent:SetHeight(math.max(1,#entries*28))
+end
+function SmartFarmToggleExclusions() if exclusions:IsShown() then exclusions:Hide() else refreshExclusions();exclusions:Show();exclusions:Raise() end end
+exclusions:Hide()
 local saleButton
 local function layout()
  local width=f:GetWidth();local w=math.max(1,width-38);local narrow=width<285;local showPrice=width>=350
@@ -56,18 +85,19 @@ local function layout()
  content:SetHeight(math.max(1,#displayed*rowHeight));local max=math.max(0,content:GetHeight()-scroll:GetHeight());if scroll:GetVerticalScroll()>max then scroll:SetVerticalScroll(max) end
 end
 function SmartFarmRefreshRanks()
- local d=prefs();local rate=d and d.killsPerHour or 80;displayed={}
+ local d=prefs();local rate=d and d.killsPerHour or 80;local blocked=blacklist();displayed={}
  for _,original in ipairs(data.rows or {}) do
   local v={};for k,x in pairs(original) do v[k]=x end
   local newRate=math.min(rate,(v.spawns or 1)*3600/math.max(1,v.respawn or 300));local oldRate=math.max(1,v.rate or 80)
   if v.loot_values then
    local total=newRate*(v.coin_per_kill or 0);local best=0
-   for _,l in ipairs(v.loot_values) do local units=newRate*l.chance*l.quantity;local a=l.auction and math.min(units,l.sold or units) or 0;local value=a*l.price*.95+(units-a)*l.vendor;total=total+value;if a>0 and value>best then best=value;v.name=l.name;v.item_id=l.id;v.price=l.price;v.chance=l.chance end end
+   for _,l in ipairs(v.loot_values) do local units=newRate*l.chance*l.quantity;local a=l.auction and not blocked[tostring(l.id)] and math.min(units,l.sold or units) or 0;local value=a*l.price*.95+(units-a)*l.vendor;total=total+value;if a>0 and value>best then best=value;v.name=l.name;v.item_id=l.id;v.price=l.price;v.chance=l.chance end end
    v.gph=total/10000
+   if best<=0 then v.item_id=nil end
   else v.gph=v.gph*newRate/oldRate end
-  v.rate=newRate;displayed[#displayed+1]=v
+  v.rate=newRate;if v.item_id and not blocked[tostring(v.item_id)] then displayed[#displayed+1]=v end
  end
- table.sort(displayed,function(a,b) return a.gph>b.gph end);while #displayed>10 do table.remove(displayed) end
+ table.sort(displayed,function(a,b) return a.gph>b.gph end);local unique,seen={},{};for _,v in ipairs(displayed) do if not seen[v.item_id] then seen[v.item_id]=true;unique[#unique+1]=v;if #unique==10 then break end end end;displayed=unique
  for i,r in ipairs(rows) do local v=displayed[i];r.b.value=v;if v then r.name:SetText(v.name);r.price:SetText(coin(v.price));r.gold:SetText(coin(v.gph*10000)..(v.partial and '*' or ''));r.icon:SetTexture((GetItemIcon and GetItemIcon(v.item_id)) or (C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(v.item_id)) or 134400);r.b:Show() else r.b:Hide() end end
  if not data.timestamp or data.timestamp==0 then status:SetText('No data - run companion') elseif #displayed==0 then status:SetText('No eligible farms in snapshot') else local age=math.max(0,time()-data.timestamp);status:SetText(string.format('%s%.1fh old%s',cachedMarket and 'Cached | ' or 'Market | ',age/3600,age>7200 and ' (STALE)' or '')) end
  layout()
@@ -80,7 +110,7 @@ saleButton=U.Button(f.head,'Settings',76,23,function() SmartFarmToggleSaleSettin
 f.close:SetFrameLevel(f:GetFrameLevel()+21)
 f:SetScript('OnShow',function() local d=prefs();if d then U.OverlayOpacity(d.overlayOpacity or .85);d.overlayShown=true end;SmartFarmRefreshRanks() end)
 f:SetScript('OnHide',function() local d=prefs();if d then d.overlayShown=false end end)
-SLASH_SMARTFARM1='/sf';SlashCmdList.SMARTFARM=function(msg) if msg=='settings' then SmartFarmToggleSaleSettings() elseif f:IsShown() then f:Hide() else f:Show() end end
+SLASH_SMARTFARM1='/sf';SlashCmdList.SMARTFARM=function(msg) if msg=='settings' then SmartFarmToggleSaleSettings() elseif msg=='excluded' then SmartFarmToggleExclusions() elseif f:IsShown() then f:Hide() else f:Show() end end
 local function usable(snapshot)
  return type(snapshot)=='table' and type(snapshot.timestamp)=='number' and snapshot.timestamp>0 and type(snapshot.rows)=='table' and #snapshot.rows>0
 end

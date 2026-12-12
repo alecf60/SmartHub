@@ -124,7 +124,7 @@ local function scan()
  char.listings=fresh
 end
 local U=SmartFarmUI
-local settings=U.Panel('SmartFarmSaleSettings',370,388,'FULLSCREEN_DIALOG')
+local settings=U.Panel('SmartFarmSaleSettings',370,424,'FULLSCREEN_DIALOG')
 U.Label(settings,'GameFontNormalLarge',15,-12,'SmartFarm Settings')
 local check=CreateFrame('CheckButton',nil,settings,'UICheckButtonTemplate');check:SetSize(26,26);check:SetPoint('TOPLEFT',14,-44)
 local label=settings:CreateFontString(nil,'OVERLAY','GameFontNormal');label:SetPoint('LEFT',check,'RIGHT',5,0);label:SetText('Enable auction sale notifications')
@@ -143,6 +143,7 @@ local opacity=slider('overlayOpacity','Top 10 background opacity',0,1,.05,-210,f
 local kills=slider('killsPerHour','Kills per hour',30,250,5,-267)
 local hint=U.Label(settings,'GameFontHighlightSmall',15,-307,'Click Test & Move, then drag the sample text.');hint:SetWidth(340);hint:SetJustifyH('CENTER')
 local test=U.Button(settings,'Test & Move Notification',210,26,function() end);test:SetPoint('BOTTOM',0,15)
+local exclusionsButton=U.Button(settings,'Excluded items',210,25,function() if SmartFarmToggleExclusions then SmartFarmToggleExclusions() end end);exclusionsButton:SetPoint('BOTTOM',0,48)
 local function stopPreview()
  if not preview then return end
  endDrag();savePosition();preview=false;alert:EnableMouse(false);alert:SetFrameStrata('HIGH');alert:Hide()

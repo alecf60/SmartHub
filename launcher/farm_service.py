@@ -79,7 +79,16 @@ class Service:
             try:
                 data=farm_blizzard.snapshot(*auth,HOUSE)
                 data['farms']=list(farm_universe.catalog(farm_universe.database(self.root),data['prices'],level,skills))
-                rows=farm_rank.rank(data,level,skills)[:10]
+                rows=farm_rank.rank(data,level,skills)
+                # Retain competing sources and secondary loot for local exclusions.
+                # Bound the transmitted snapshot while keeping diverse candidates.
+                chosen=[]; counts={}
+                for row in rows:
+                    key=row['item_id']; n=counts.get(key,0)
+                    if n<5:
+                        chosen.append(row); counts[key]=n+1
+                    if len(chosen)>=500: break
+                rows=chosen
                 if not rows: raise ValueError('No eligible priced farms')
                 payload=('SmartFarmData = '+farm_rank.lua({'timestamp':data['timestamp'],'rows':rows})+'\n').encode('ascii')
                 with LOCK:
