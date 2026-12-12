@@ -1,0 +1,9 @@
+## Interface: 16001
+## Title: SmartFarm (development preview)
+## Notes: Open-world farm rankings
+## Version: 0.0.9
+## SavedVariables: SmartFarmSaleDB
+Data.lua
+Style.lua
+Sales.lua
+SmartFarm.lua
