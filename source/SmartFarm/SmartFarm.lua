@@ -21,10 +21,30 @@ local function coin(n)
  n=math.max(0,math.floor((tonumber(n) or 0)+.5));local g=math.floor(n/10000);local s=math.floor(n/100)%100;local c=n%100
  local t={};if g>0 then t[#t+1]=g..'g' end;if s>0 then t[#t+1]=s..'s' end;if c>0 or #t==0 then t[#t+1]=c..'c' end;return table.concat(t,' ')
 end
+local pinSerial=0
 local function pin(v)
  if not (C_Map and C_Map.SetUserWaypoint and UiMapPoint and UiMapPoint.CreateFromCoordinates and C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint) then print('SmartFarm: waypoint API unavailable.');return end
  if C_Map.CanSetUserWaypointOnMap and not C_Map.CanSetUserWaypointOnMap(v.map_id) then print('SmartFarm: cannot set waypoint on this map.');return end
- local ok=pcall(function() C_Map.SetUserWaypoint(UiMapPoint.CreateFromCoordinates(v.map_id,v.x,v.y));C_SuperTrack.SetSuperTrackedUserWaypoint(true) end);if not ok then print('SmartFarm: waypoint failed.') end
+ pinSerial=pinSerial+1;local serial=pinSerial
+ local ok=pcall(function()
+  C_SuperTrack.SetSuperTrackedUserWaypoint(false)
+  C_Map.SetUserWaypoint(UiMapPoint.CreateFromCoordinates(v.map_id,v.x,v.y))
+  -- Setting a waypoint may automatically select it. Explicitly deselect it so
+  -- SmartPath sees a false-to-true transition even when another pin was active.
+  C_SuperTrack.SetSuperTrackedUserWaypoint(false)
+ end)
+ if not ok then print('SmartFarm: waypoint failed.');return end
+ local function activate()
+  if serial~=pinSerial then return end
+  local p=C_Map.GetUserWaypoint and C_Map.GetUserWaypoint()
+  if not p or p.uiMapID~=v.map_id or not p.position then return end
+  local x,y=p.position.x,p.position.y
+  if type(x)~='number' or type(y)~='number' or math.abs(x-v.x)>.0001 or math.abs(y-v.y)>.0001 then return end
+  -- SmartPath reconciles selection every 0.10s and ignores held map clicks.
+  if WorldMapFrame and WorldMapFrame:IsShown() and IsMouseButtonDown and IsMouseButtonDown('LeftButton') then C_Timer.After(.15,activate);return end
+  pcall(C_SuperTrack.SetSuperTrackedUserWaypoint,true)
+ end
+ C_Timer.After(.25,activate)
 end
 local scroll=CreateFrame('ScrollFrame','SmartFarmRankScroll',f,'UIPanelScrollFrameTemplate');scroll:SetPoint('TOPLEFT',10,-80);scroll:SetPoint('BOTTOMRIGHT',-28,20)
 local content=CreateFrame('Frame',nil,scroll);content:SetSize(350,220);scroll:SetScrollChild(content)
