@@ -85,15 +85,19 @@ local function showFarmTips(row)
  farmTip:AddLine('Right click: exclude item',1,.65,.3)
  farmTip:SetClampedToScreen(true)
  farmTip:Show()
- -- Place side by side when they fit, otherwise stack directly together.
- local needed=GameTooltip:GetWidth()+farmTip:GetWidth()+16
- if right and rightSpace>=needed then farmTip:SetPoint('TOPLEFT',GameTooltip,'TOPRIGHT',4,0)
- elseif not right and leftSpace>=needed then farmTip:SetPoint('TOPRIGHT',GameTooltip,'TOPLEFT',-4,0)
- elseif (GameTooltip:GetBottom() or 0)>=farmTip:GetHeight()+4 then
-  if right then farmTip:SetPoint('TOPLEFT',GameTooltip,'BOTTOMLEFT',0,-4) else farmTip:SetPoint('TOPRIGHT',GameTooltip,'BOTTOMRIGHT',0,-4) end
- else
-  if right then farmTip:SetPoint('BOTTOMLEFT',GameTooltip,'TOPLEFT',0,4) else farmTip:SetPoint('BOTTOMRIGHT',GameTooltip,'TOPRIGHT',0,4) end
+ -- Keep farm information directly above the native item tooltip.
+ local gap=3
+ local top=GameTooltip:GetTop() or (row:GetTop() or 0)
+ local maxTop=UIParent:GetHeight()-farmTip:GetHeight()-gap-8
+ local shift=math.max(0,top-maxTop)
+ if shift>0 then
+  GameTooltip:ClearAllPoints()
+  if right then GameTooltip:SetPoint('TOPLEFT',row,'TOPRIGHT',8,-shift)
+  else GameTooltip:SetPoint('TOPRIGHT',row,'TOPLEFT',-8,-shift) end
  end
+ farmTip:ClearAllPoints()
+ if right then farmTip:SetPoint('BOTTOMLEFT',GameTooltip,'TOPLEFT',0,gap)
+ else farmTip:SetPoint('BOTTOMRIGHT',GameTooltip,'TOPRIGHT',0,gap) end
 end
 local itemInfo=CreateFrame('Frame')
 itemInfo:RegisterEvent('GET_ITEM_INFO_RECEIVED')
