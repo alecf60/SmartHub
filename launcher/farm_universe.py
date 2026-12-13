@@ -130,7 +130,7 @@ def reliable_rate(db,table,npc,item,ch):
             if abs(observed-p)<=max(.0001,.51/trials) or p>=.99:
                 if trials<20 and p>=.25: return None
                 if hits<=0: return None
-                if trials>=100: return min(p,observed)
+                if trials>=100 and hits<trials: return min(p,observed)
                 return min(p,lower_rate(hits,trials))
     # No sample denominator for skinning in this upstream release.
     # Do not monetize near-guaranteed rates that cannot be verified.
