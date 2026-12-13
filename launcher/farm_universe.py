@@ -96,17 +96,17 @@ def locations(db,key,index):
         for x,y in sorted(set(pts)):
             if all((x-u)**2+(y-v)**2>=.012**2 for u,v in unique):
                 unique.append((x,y))
-        if len(unique)<6: continue
+        if len(unique)<4: continue
         cells=collections.defaultdict(list)
         for x,y in unique: cells[(int(x*25),int(y*25))].append((x,y))
         for (a,b),points in sorted(cells.items()):
             nearby=[p for i in range(a-1,a+2) for j in range(b-1,b+2) for p in cells.get((i,j),())]
             for x,y in points:
-                local=[p for p in nearby if (p[0]-x)**2+(p[1]-y)**2<=.045**2]
-                if len(local)<6: continue
+                local=[p for p in nearby if (p[0]-x)**2+(p[1]-y)**2<=.075**2]
+                if len(local)<4: continue
                 # Keep a reserve for roaming, shared spawns and other players.
-                count=int(len(local)*.65)
-                if count>=4: yield ui,x,y,count
+                count=max(1,int(len(local)*.8))
+                if count>=3: yield ui,x,y,count
 
 # A reported 100% can be a single observed kill, not a guaranteed drop.
 # Use a one-sided 95% Wilson lower estimate for uncertain observed rates.
@@ -128,14 +128,15 @@ def reliable_rate(db,table,npc,item,ch):
             # A tiny third-party sample may not have replaced a reference rate.
             # Only use matching observations or audit an otherwise suspicious guarantee.
             if abs(observed-p)<=max(.0001,.51/trials) or p>=.99:
-                if trials<20: return None
+                if trials<20 and p>=.25: return None
                 if hits<=0: return None
+                if trials>=100: return min(p,observed)
                 return min(p,lower_rate(hits,trials))
     # No sample denominator for skinning in this upstream release.
     # Do not monetize near-guaranteed rates that cannot be verified.
     if p>=.99: return None
     # Reference-only rates may be from a different ruleset; discount until observed.
-    return p*.65
+    return p
 
 def market_eligible(meta,info,price):
     # Item class is the client ItemClass ID (index 4), quality is index 1.
@@ -147,7 +148,7 @@ def market_eligible(meta,info,price):
     # collectibles without actual sales evidence (the current feed has none).
     if meta[4] not in (0,3,5,7): return False
     # No single-listing or single-stack price is sufficient evidence.
-    if price.get('nearby_listings',0)<3 or price.get('nearby_units',0)<10: return False
+    if price.get('nearby_listings',0)<2 or price.get('nearby_units',0)<5: return False
     return price.get('unit_copper',0)>0
 
 def catalog(db,prices,level,skills):
@@ -186,14 +187,14 @@ def catalog(db,prices,level,skills):
         if not isinstance(meta,list) or len(meta)<5: continue
         name,_,lo,hi,rank=meta[:5]
         if not isinstance(lo,int) or not isinstance(hi,int) or not 1<=lo<=hi<=level or rank!=0: continue
-        if str(name).strip().casefold()=='barnabus': continue # known singleton, not a repeatable camp
+        if str(name).strip().casefold() in ('barnabus','deadmire'): continue # known singleton, not a repeatable camp
         if db.get('nfac',{}).get(npc) in ('A','AH') or db.get('nevent',{}).get(npc) or db.get('nsvc',{}).get(npc): continue
         if db.get('ind',{}).get(key): continue
-        resp=db.get('resp',{}).get(key,600)
-        if not isinstance(resp,(int,float)) or not 10<=resp<=3600: resp=600
+        resp=db.get('resp',{}).get(key,300)
+        if not isinstance(resp,(int,float)) or not 10<=resp<=3600: resp=300
         # Conservative full cycle includes reacquisition and movement; the Lua
         # slider uses this same effective replenishment ceiling.
-        resp=max(300,resp)+60
+        resp=resp+30
         gold=db.get('gold',{}).get(npc,[0]);coin=gold[0] if isinstance(gold,list) and gold else 0
         # Select densest local camp per zone. All mobs and all qualifying zones compete.
         best={}
@@ -202,5 +203,5 @@ def catalog(db,prices,level,skills):
         for ui,(x,y,count) in best.items():
             # Base 80 kills/hour including movement, adjusted for level and sparse spawns.
             seconds=45+max(0,hi-level+5)*3
-            if count*3600/resp<20: continue
+            if count*3600/resp<10: continue
             yield dict(npc_id=int(npc),mob=name,zone=db['umap'][ui][0],map_id=int(ui),x=x,y=y,min_level=lo,max_level=hi,spawns=count,respawn_seconds=resp,seconds_per_action=seconds,coin_copper=max(0,coin or 0),open_world=True,source='ForeverDB',partial=True,throughput_assumed=True,loot=list(loot[npc].values()))
