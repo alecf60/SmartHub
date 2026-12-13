@@ -22,14 +22,32 @@ def rank(data, level=60, skills=()):
             if not set(loot.get('requires',[])).issubset(skills): continue
             p=prices.get(id,{}); price=number(p.get('unit_copper',0)); sold=p.get('sold24h'); hourly=rate*chance*units
             # Estimated sales are a conservative cap, not a guaranteed sell-through probability.
-            auction_units=(min(hourly,number(sold)) if sold is not None else hourly) if loot.get('tradable',False) and price*.95>vendor else 0
-            loot_values.append(dict(id=int(id),name=loot['name'],chance=chance,quantity=units,vendor=vendor,price=price,auction=bool(loot.get('tradable',False) and price*.95>vendor),**({'sold':sold} if sold is not None else {})))
+            # A farm target must contribute meaningful repeatable auction revenue.
+            # Incidental rare drops still have vendor value but cannot label a farm.
+            eligible=bool(loot.get('tradable',False) and price*.95>vendor and chance>=.02 and hourly>=2 and hourly*(price*.95-vendor)>=10000)
+            auction_units=(min(hourly,number(sold)) if sold is not None else hourly) if eligible else 0
+            if auction_units*(price*.95-vendor)<10000:
+                eligible=False
+                auction_units=0
+            loot_values.append(dict(id=int(id),name=loot['name'],chance=chance,quantity=units,vendor=vendor,price=price,auction=eligible,**({'sold':sold} if sold is not None else {})))
             value=auction_units*price*.95+(hourly-auction_units)*vendor
             total+=value
             if value>0: breakdown.append(dict(name=loot['name'],gph=value/10000,source=loot['source']))
             if auction_units>0 and (target is None or value>target['contribution']):
                 target=dict(item_id=int(id),name=loot['name'],price=price,chance=chance,contribution=value,source=loot['source'])
-        if target:
+        if target and target['contribution']>=.25*total:
+            # Only the dominant auction item represents this route. Other loot remains
+            # in total income, but the existing Lua UI cannot change the label to a
+            # weak byproduct after a blacklist or slider change.
+            # Keep secondary auction flags only when they independently meet the
+            # same farm-share threshold.
+            valid_targets={x['name'] for x in breakdown if x['gph']*10000>=.25*total}
+            for l in loot_values:
+                if l['auction'] and l['name'] not in valid_targets:
+                    hourly=rate*l['chance']*l['quantity']
+                    a=min(hourly,l.get('sold',hourly))
+                    total-=a*(l['price']*.95-l['vendor'])
+                    l['auction']=False
             results.append(dict(target,zone=farm['zone'],mob=farm['mob'],min_level=farm['min_level'],max_level=farm['max_level'],map_id=farm['map_id'],x=farm['x'],y=farm['y'],spawns=farm['spawns'],respawn=farm['respawn_seconds'],rate=rate,gph=total/10000,location_source=farm['source'],partial=farm.get('partial',False),throughput_assumed=farm.get('throughput_assumed',False),seconds_per_action=farm['seconds_per_action'],loot_values=loot_values,coin_per_kill=farm.get('coin_copper',0),breakdown=sorted(breakdown,key=lambda x:-x['gph'])[:6],no_drop=(1-target['chance'])**int(rate)))
     return sorted(results,key=lambda r:(-r['gph'],r['item_id'],r['zone']))
 
