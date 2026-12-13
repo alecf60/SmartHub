@@ -1,0 +1,17 @@
+name: SmartFarm validation
+on:
+  push:
+    branches: [smartfarm-2-rebuild]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest test_farm_rebuild test_farm_history test_farm_market test_farm_rates
+        working-directory: launcher
+      - run: python -m compileall -q launcher
+      - run: sudo apt-get update && sudo apt-get install -y lua5.1
+      - run: find source/SmartFarm -name '*.lua' -exec luac5.1 -p {} \;
