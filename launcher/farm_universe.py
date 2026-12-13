@@ -146,9 +146,10 @@ def market_eligible(meta,info,price):
     # Repeatable consumables, reagents, gems and trade goods have priority.
     # Do not project auction revenue for equipment, recipes or miscellaneous
     # collectibles without actual sales evidence (the current feed has none).
-    if meta[4] not in (0,3,5,7): return False
+    if meta[4] not in (0,2,3,4,5,7,9): return False
+    if meta[4] in (2,4,9) and (price.get('history_samples',0)<24 or price.get('confidence',0)<.5): return False
     # No single-listing or single-stack price is sufficient evidence.
-    if price.get('nearby_listings',0)<2 or price.get('nearby_units',0)<5: return False
+    if price.get('nearby_listings',0)<2 or price.get('nearby_units',0)<(2 if meta[4] in (2,4,9) else 5): return False
     return price.get('unit_copper',0)>0
 
 def catalog(db,prices,level,skills):
@@ -194,7 +195,7 @@ def catalog(db,prices,level,skills):
         if not isinstance(resp,(int,float)) or not 10<=resp<=3600: resp=300
         # Conservative full cycle includes reacquisition and movement; the Lua
         # slider uses this same effective replenishment ceiling.
-        resp=resp+30
+        resp=resp
         gold=db.get('gold',{}).get(npc,[0]);coin=gold[0] if isinstance(gold,list) and gold else 0
         # Select densest local camp per zone. All mobs and all qualifying zones compete.
         best={}
@@ -202,6 +203,6 @@ def catalog(db,prices,level,skills):
             if ui not in best or count>best[ui][2]: best[ui]=(x,y,count)
         for ui,(x,y,count) in best.items():
             # Base 80 kills/hour including movement, adjusted for level and sparse spawns.
-            seconds=45+max(0,hi-level+5)*3
+            seconds=12+max(0,hi-level)*1.5
             if count*3600/resp<10: continue
             yield dict(npc_id=int(npc),mob=name,zone=db['umap'][ui][0],map_id=int(ui),x=x,y=y,min_level=lo,max_level=hi,spawns=count,respawn_seconds=resp,seconds_per_action=seconds,coin_copper=max(0,coin or 0),open_world=True,source='ForeverDB',partial=True,throughput_assumed=True,loot=list(loot[npc].values()))

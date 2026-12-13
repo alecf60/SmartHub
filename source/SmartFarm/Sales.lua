@@ -150,7 +150,7 @@ end
 local size=slider('size','Text size',12,40,1,-96)
 local duration=slider('duration','Notification duration',1,5,.5,-153,function(v) return string.format('%g sec',v) end)
 local opacity=slider('overlayOpacity','Top 10 background opacity',0,1,.05,-210,function(v) return string.format('%d%%',math.floor(v*100+.5)) end)
-local kills=slider('killsPerHour','Kills per hour',30,250,5,-267)
+local kills=slider('killsPerHour','Kills per hour',30,360,5,-267)
 local hint=U.Label(settings,'GameFontHighlightSmall',15,-307,'Click Test & Move, then drag the sample text.');hint:SetWidth(340);hint:SetJustifyH('CENTER')
 local test=U.Button(settings,'Test & Move Notification',210,26,function() end);test:SetPoint('BOTTOM',0,15)
 local exclusionsButton=U.Button(settings,'Excluded items',210,25,function() if SmartFarmToggleExclusions then SmartFarmToggleExclusions() end end);exclusionsButton:SetPoint('BOTTOM',0,48);exclusionsButton:SetFrameLevel(settings:GetFrameLevel()+15)
@@ -177,7 +177,7 @@ settings:SetScript('OnHide',stopPreview);settings:SetScript('OnShow',function() 
 function SmartFarmToggleSaleSettings() if not db then return end;if settings:IsShown() then settings:Hide() else settings:Show();settings:Raise() end end
 frame:SetScript('OnEvent',function(_,event,...)
  if event=='PLAYER_LOGIN' then
-  SmartFarmSaleDB=type(SmartFarmSaleDB)=='table' and SmartFarmSaleDB or {};db=SmartFarmSaleDB; if db.enabled==nil then db.enabled=true end; db.size=math.max(12,math.min(40,tonumber(db.size) or 22));db.duration=math.max(1,math.min(5,tonumber(db.duration) or 3));db.overlayOpacity=math.max(0,math.min(1,tonumber(db.overlayOpacity) or .85));db.killsPerHour=math.max(30,math.min(250,tonumber(db.killsPerHour) or 80));db.x=tonumber(db.x) or 0;db.y=tonumber(db.y) or 180;db.characters=db.characters or {};local key=tostring(safe(UnitGUID,'player') or UnitName('player'));db.characters[key]=db.characters[key] or {listings={},sales={}};char=db.characters[key];for i=#char.sales,1,-1 do if time()-char.sales[i].at>86400 then table.remove(char.sales,i) end end
+  SmartFarmSaleDB=type(SmartFarmSaleDB)=='table' and SmartFarmSaleDB or {};db=SmartFarmSaleDB; if db.enabled==nil then db.enabled=true end; db.size=math.max(12,math.min(40,tonumber(db.size) or 22));db.duration=math.max(1,math.min(5,tonumber(db.duration) or 3));db.overlayOpacity=math.max(0,math.min(1,tonumber(db.overlayOpacity) or .85));if not db.rateModel5 then if not db.killsPerHour or db.killsPerHour==80 then db.killsPerHour=270 end;db.rateModel5=true end;db.killsPerHour=math.max(30,math.min(360,tonumber(db.killsPerHour) or 270));db.x=tonumber(db.x) or 0;db.y=tonumber(db.y) or 180;db.characters=db.characters or {};local key=tostring(safe(UnitGUID,'player') or UnitName('player'));db.characters[key]=db.characters[key] or {listings={},sales={}};char=db.characters[key];for i=#char.sales,1,-1 do if time()-char.sales[i].at>86400 then table.remove(char.sales,i) end end
  elseif event=='AUCTION_HOUSE_SHOW' then opened=true;query()
  elseif event=='AUCTION_HOUSE_CLOSED' then opened=false
  elseif event=='AUCTION_HOUSE_AUCTION_CREATED' then C_Timer.After(1,query)
