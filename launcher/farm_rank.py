@@ -36,7 +36,7 @@ def rank(data, level=60, skills=(), kills=270):
             if auction_units>0 and (target is None or auction_units*(price*.95-vendor)>target['uplift']):
                 target=dict(item_id=int(id),name=loot['name'],price=price,chance=chance,contribution=value,uplift=auction_units*(price*.95-vendor),source=loot['source'])
         if target:
-            results.append(dict(target,zone=farm['zone'],mob=farm['mob'],min_level=farm['min_level'],max_level=farm['max_level'],map_id=farm['map_id'],x=farm['x'],y=farm['y'],spawns=farm['spawns'],respawn=farm['respawn_seconds'],rate=rate,gph=total/10000,location_source=farm['source'],partial=farm.get('partial',False),throughput_assumed=farm.get('throughput_assumed',False),seconds_per_action=farm['seconds_per_action'],loot_values=loot_values,coin_per_kill=farm.get('coin_copper',0),breakdown=sorted(breakdown,key=lambda x:-x['gph'])[:6],no_drop=(1-target['chance'])**int(rate)))
+            results.append(dict(target,npc_id=farm.get('npc_id',0),zone=farm['zone'],mob=farm['mob'],min_level=farm['min_level'],max_level=farm['max_level'],map_id=farm['map_id'],x=farm['x'],y=farm['y'],spawns=farm['spawns'],respawn=farm['respawn_seconds'],rate=rate,gph=total/10000,location_source=farm['source'],partial=farm.get('partial',False),throughput_assumed=farm.get('throughput_assumed',False),seconds_per_action=farm['seconds_per_action'],loot_values=loot_values,coin_per_kill=farm.get('coin_copper',0),breakdown=sorted(breakdown,key=lambda x:-x['gph'])[:6],no_drop=(1-target['chance'])**int(rate)))
     return sorted(results,key=lambda r:(-r['gph'],r['item_id'],r['zone']))
 
 def lua(v):
