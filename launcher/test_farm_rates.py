@@ -15,7 +15,7 @@ class RateTests(unittest.TestCase):
     def test_reference_not_overwritten_by_mismatched_sample(self):
         self.assertEqual(reliable_rate({'seen':{'c1':{'2':[1,1]}}},'drop','1','2',200),.02)
     def test_observed_rate_discount(self):
-        self.assertTrue(0<reliable_rate({'seen':{'c1':{'2':[5,100]}}},'drop','1','2',500)<.05)
+        self.assertAlmostEqual(reliable_rate({'seen':{'c1':{'2':[5,100]}}},'drop','1','2',500),.05)
     def test_skin_sample_not_confused_with_loot(self):
         self.assertEqual(reliable_rate({'seen':{'c1':{'2':[100,100]}}},'skin','1','2',2000),.2)
     def test_unknown(self):

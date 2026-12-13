@@ -1,30 +1,30 @@
 {
-  "version": "1.1.9",
-  "base_version": "1.1.8",
+  "version": "1.2.0",
+  "base_version": "1.1.9",
   "patches": [
     {
       "file": "SmartHub.py",
-      "before": "7275bb09e1bdf5cea33b9217a4675cbadd5ffbddbf0e36274acf577a4e87dd62",
-      "after": "84bfef34acd51a94534c2a8ebbda1b9326ce84029f184940181216b103c6868d",
+      "before": "84bfef34acd51a94534c2a8ebbda1b9326ce84029f184940181216b103c6868d",
+      "after": "780eb6145f74445e46e3fabeba67f4446be12e10a9d677e34f77c2af698e9c4d",
       "path": "launcher/SmartHub.py"
     },
     {
-      "file": "farm_service.py",
-      "before": "618e7f23a562e7b611e37ba3482f324b48fb8305bc2d86912f7d7574b895dd7d",
-      "after": "89e60ea7afeaf0839dbd68389ca94af0a36d5b33aa4fee64a0d21dc76a7d02ef",
-      "path": "launcher/farm_service.py"
-    },
-    {
       "file": "farm_rank.py",
-      "before": "98b5314951b7d78c5525fc28a094157985d3698fd2674531cf446bbc47f9f20d",
-      "after": "b5d497378944afbe6689c1d95f4dc0491ad30d1ed63e4f636835e9db615936ac",
+      "before": "b5d497378944afbe6689c1d95f4dc0491ad30d1ed63e4f636835e9db615936ac",
+      "after": "263a81be8b13c5a1e479c33c90b84d2854a6eb7f656c8ef57ef630e42de90b16",
       "path": "launcher/farm_rank.py"
     },
     {
       "file": "farm_universe.py",
-      "before": "0635e9b3288660bf10ca1288f8afeb169842c788207babdd1664a696d95b2b8d",
-      "after": "b4155e2719b76a3665674dd26594772fceb196ec6df99b151398b5d4fd673be3",
+      "before": "b4155e2719b76a3665674dd26594772fceb196ec6df99b151398b5d4fd673be3",
+      "after": "cfd30335bb9db2e9d104dd70c07b3dbb0639357dc3579c3085f4100eab56d14a",
       "path": "launcher/farm_universe.py"
+    },
+    {
+      "file": "farm_service.py",
+      "before": "89e60ea7afeaf0839dbd68389ca94af0a36d5b33aa4fee64a0d21dc76a7d02ef",
+      "after": "5d5cd33d972d60c8a34fffc12ad54008c10271ccedeac9630ad9ad71c4e28825",
+      "path": "launcher/farm_service.py"
     }
   ]
 }
