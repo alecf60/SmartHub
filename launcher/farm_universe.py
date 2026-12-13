@@ -74,31 +74,39 @@ def world_point(index,continent,x,y):
 
 def locations(db,key,index):
     groups=collections.defaultdict(list)
-    for table in ('spz','spm'):
+    # Prefer actual world coordinates; alternate map records are not extra mobs.
+    world=db.get('spw',{}).get(key,[])
+    for table in (() if world else ('spm',) if db.get('spm',{}).get(key) else ('spz',)):
         for ui,flat in (db.get(table,{}).get(key) or {}).items():
             meta=db.get('umap',{}).get(str(ui),[])
             if not isinstance(meta,list) or len(meta)<3 or meta[2]!=3: continue
             for x,y in zip(flat[::2],flat[1::2]):
                 if 0<x<1000 and 0<y<1000: groups[str(ui)].append((x/1000,y/1000))
-    for row in db.get('spw',{}).get(key,[]):
+    for row in world:
         if not row: continue
         for x,y in zip(row[1::2],row[2::2]):
             point=world_point(index,row[0],x,y)
             if point:
                 ui,u,v=point
                 if 0<u<1 and 0<v<1: groups[ui].append((u,v))
-    # Compare local camps rather than counting the entire zone as one pull.
+    # Recorded sightings can be roaming positions, not simultaneous spawns.
+    # Cluster at roughly 1% of a zone and require a compact repeatable camp.
     for ui,pts in groups.items():
-        unique={}
-        for x,y in pts: unique.setdefault((round(x*250),round(y*250)),(x,y))
+        unique=[]
+        for x,y in sorted(set(pts)):
+            if all((x-u)**2+(y-v)**2>=.012**2 for u,v in unique):
+                unique.append((x,y))
+        if len(unique)<6: continue
         cells=collections.defaultdict(list)
-        for x,y in unique.values(): cells[(int(x*12),int(y*12))].append((x,y))
-        for a,b in sorted(cells):
+        for x,y in unique: cells[(int(x*25),int(y*25))].append((x,y))
+        for (a,b),points in sorted(cells.items()):
             nearby=[p for i in range(a-1,a+2) for j in range(b-1,b+2) for p in cells.get((i,j),())]
-            if len(nearby)<3: continue
-            cx=sum(p[0] for p in nearby)/len(nearby);cy=sum(p[1] for p in nearby)/len(nearby)
-            anchor=min(nearby,key=lambda p:(p[0]-cx)**2+(p[1]-cy)**2)
-            yield ui,anchor[0],anchor[1],len(nearby)
+            for x,y in points:
+                local=[p for p in nearby if (p[0]-x)**2+(p[1]-y)**2<=.045**2]
+                if len(local)<6: continue
+                # Keep a reserve for roaming, shared spawns and other players.
+                count=int(len(local)*.65)
+                if count>=4: yield ui,x,y,count
 
 # A reported 100% can be a single observed kill, not a guaranteed drop.
 # Use a one-sided 95% Wilson lower estimate for uncertain observed rates.
@@ -120,13 +128,14 @@ def reliable_rate(db,table,npc,item,ch):
             # A tiny third-party sample may not have replaced a reference rate.
             # Only use matching observations or audit an otherwise suspicious guarantee.
             if abs(observed-p)<=max(.0001,.51/trials) or p>=.99:
-                if trials<20 and p>=.99: return None
+                if trials<20: return None
                 if hits<=0: return None
                 return min(p,lower_rate(hits,trials))
     # No sample denominator for skinning in this upstream release.
     # Do not monetize near-guaranteed rates that cannot be verified.
     if p>=.99: return None
-    return p
+    # Reference-only rates may be from a different ruleset; discount until observed.
+    return p*.65
 
 def market_eligible(meta,info,price):
     # Item class is the client ItemClass ID (index 4), quality is index 1.
@@ -177,10 +186,14 @@ def catalog(db,prices,level,skills):
         if not isinstance(meta,list) or len(meta)<5: continue
         name,_,lo,hi,rank=meta[:5]
         if not isinstance(lo,int) or not isinstance(hi,int) or not 1<=lo<=hi<=level or rank!=0: continue
+        if str(name).strip().casefold()=='barnabus': continue # known singleton, not a repeatable camp
         if db.get('nfac',{}).get(npc) in ('A','AH') or db.get('nevent',{}).get(npc) or db.get('nsvc',{}).get(npc): continue
         if db.get('ind',{}).get(key): continue
-        resp=db.get('resp',{}).get(key,300)
-        if not isinstance(resp,(int,float)) or not 10<=resp<=3600: resp=300
+        resp=db.get('resp',{}).get(key,600)
+        if not isinstance(resp,(int,float)) or not 10<=resp<=3600: resp=600
+        # Conservative full cycle includes reacquisition and movement; the Lua
+        # slider uses this same effective replenishment ceiling.
+        resp=max(300,resp)+60
         gold=db.get('gold',{}).get(npc,[0]);coin=gold[0] if isinstance(gold,list) and gold else 0
         # Select densest local camp per zone. All mobs and all qualifying zones compete.
         best={}
@@ -189,4 +202,5 @@ def catalog(db,prices,level,skills):
         for ui,(x,y,count) in best.items():
             # Base 80 kills/hour including movement, adjusted for level and sparse spawns.
             seconds=45+max(0,hi-level+5)*3
+            if count*3600/resp<20: continue
             yield dict(npc_id=int(npc),mob=name,zone=db['umap'][ui][0],map_id=int(ui),x=x,y=y,min_level=lo,max_level=hi,spawns=count,respawn_seconds=resp,seconds_per_action=seconds,coin_copper=max(0,coin or 0),open_world=True,source='ForeverDB',partial=True,throughput_assumed=True,loot=list(loot[npc].values()))
