@@ -79,6 +79,7 @@ local function showFarmTips(row)
  farmTip:SetText(v.name)
  farmTip:AddLine(v.zone..' - '..v.mob,1,1,1,true)
  farmTip:AddLine(string.format('Level %d-%d | Drop %.1f%%',v.min_level,v.max_level,v.chance*100))
+ farmTip:AddLine(v.source or 'Unverified older snapshot',.8,.8,.8,true)
  farmTip:AddLine('AH price: '..coin(v.price),1,1,1)
  farmTip:AddLine(string.format('Kills/hr: %.0f | Units/hr: %.1f',v.rate or 0,v.expected_units or 0))
  local measured=SmartFarmObservedRate and SmartFarmObservedRate(v);if measured then farmTip:AddLine('Personal observed throughput',.6,1,.6) end
@@ -181,7 +182,7 @@ function SmartFarmRefreshRanks()
   local measured=SmartFarmObservedRate and SmartFarmObservedRate(v);local newRate=measured and math.min(rate,measured) or math.min(rate,3600/math.max(1,v.seconds_per_action or 12),(v.spawns or 1)*3600/math.max(1,v.respawn or 300));local oldRate=math.max(1,v.rate or 80)
   if v.loot_values then
    local total=newRate*(v.coin_per_kill or 0);local best=0;v.item_id=nil;v.breakdown={};v.coin_income=total
-   for _,l in ipairs(v.loot_values) do local units=newRate*l.chance*l.quantity;local a=l.auction and not blocked[tostring(l.id)] and math.min(units,l.sold or units) or 0;local value=a*l.price*.95+(units-a)*l.vendor;total=total+value;if value>0 then v.breakdown[#v.breakdown+1]={name=l.name,gph=value/10000} end;local uplift=a*(l.price*.95-l.vendor);if uplift>best then best=uplift;v.name=l.name;v.item_id=l.id;v.price=l.price;v.chance=l.chance;v.contribution=value;v.expected_units=units end end;table.sort(v.breakdown,function(a,b) return a.gph>b.gph end)
+   for _,l in ipairs(v.loot_values) do local units=newRate*l.chance*l.quantity;local a=l.auction and not blocked[tostring(l.id)] and math.min(units,l.sold or units) or 0;local value=a*l.price*.95+(units-a)*l.vendor;total=total+value;if value>0 then v.breakdown[#v.breakdown+1]={name=l.name,gph=value/10000} end;local uplift=a*(l.price*.95-l.vendor);if uplift>best then best=uplift;v.name=l.name;v.item_id=l.id;v.price=l.price;v.chance=l.chance;v.source=l.source or 'Unverified older snapshot';v.contribution=value;v.expected_units=units end end;table.sort(v.breakdown,function(a,b) return a.gph>b.gph end)
    v.gph=total/10000
    if best<=0 then v.item_id=nil end
   else v.gph=v.gph*newRate/oldRate end

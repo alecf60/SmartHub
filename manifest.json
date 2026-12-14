@@ -33,9 +33,9 @@
     }
   },
   "SmartFarm": {
-    "version": "2.0.0",
-    "path": "releases/SmartFarm-2.0.0.zip",
-    "sha256": "6f3858c303d7ea0f7f7415a5dad09a05c3f5941804a066fe382f25a4c6a00cd8",
+    "version": "2.0.1",
+    "path": "releases/SmartFarm-2.0.1.zip",
+    "sha256": "a59559bc87fea225f6f57bb37a73350f67af1e2fba49a516d1254f11b79552c8",
     "icon": {
       "path": "icons/SmartFarm.png",
       "sha256": "689bbf90df0cf9287f89a6eaeaa63983361c5d8b778f53866950cba25f5bb68a"

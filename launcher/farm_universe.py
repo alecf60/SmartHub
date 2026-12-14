@@ -116,27 +116,37 @@ def lower_rate(hits, trials):
     p=hits/trials
     return max(0,(p+z*z/(2*trials)-z*math.sqrt(p*(1-p)/trials+z*z/(4*trials*trials)))/(1+z*z/trials))
 
-def reliable_rate(db,table,npc,item,ch):
-    if isinstance(ch,bool) or not isinstance(ch,(int,float)) or not math.isfinite(ch) or not 0<ch<=10000:
+# Individually checked Forever rows, not Classic Era fallback rows.
+# NPC ID, item ID, observed drops, observed kills. Checked 2026-12-14.
+WOWHEAD_FOREVER={
+    ('1821','14227'):(496,4007),
+    ('1824','14227'):(650,4223),
+}
+
+def rate_info(db,table,npc,item,ch):
+    if isinstance(ch,bool) or not isinstance(ch,(int,float)) or not math.isfinite(ch) or not 0<=ch<=10000:
         return None
     p=ch/10000
+    verified=WOWHEAD_FOREVER.get((npc,item)) if table=='drop' else None
+    if verified:
+        hits,trials=verified
+        return hits/trials,'Wowhead Forever: %d/%d (2026-12-14)'%(hits,trials),True
     sample=db.get('seen',{}).get('c'+npc,{}).get(item) if table=='drop' else None
     if isinstance(sample,list) and len(sample)>=2:
         hits,trials=sample[:2]
         if all(isinstance(x,(int,float)) and not isinstance(x,bool) and math.isfinite(x) for x in (hits,trials)) and trials>0 and 0<=hits<=trials:
-            observed=hits/trials
-            # A tiny third-party sample may not have replaced a reference rate.
-            # Only use matching observations or audit an otherwise suspicious guarantee.
-            if abs(observed-p)<=max(.0001,.51/trials) or p>=.99:
-                if trials<20 and p>=.25: return None
-                if hits<=0: return None
-                if trials>=100 and hits<trials: return min(p,observed)
-                return min(p,lower_rate(hits,trials))
-    # No sample denominator for skinning in this upstream release.
-    # Do not monetize near-guaranteed rates that cannot be verified.
-    if p>=.99: return None
-    # Reference-only rates may be from a different ruleset; discount until observed.
-    return p
+            if trials>=20:
+                # Even when the merged rate disagrees, never exceed the observed estimate.
+                observed=lower_rate(hits,trials)
+                return min(p,observed) if p>0 else observed,'ForeverDB observations: %g/%g; conservative 95%% bound'%(hits,trials),True
+            if p>=.25: return None
+    if not 0<p<.99: return None
+    # No trustworthy denominator: retain the reference as information only.
+    return p,'Unverified reference / skinning rate',False
+
+def reliable_rate(db,table,npc,item,ch):
+    info=rate_info(db,table,npc,item,ch)
+    return info[0] if info else None
 
 def market_eligible(meta,info,price):
     # Item class is the client ItemClass ID (index 4), quality is index 1.
@@ -166,11 +176,14 @@ def catalog(db,prices,level,skills):
             # Repeated records for the same NPC in one loot channel are not extra drops.
             channels={}
             for npc,ch in pairs(rows):
-                if isinstance(ch,(int,float)) and not isinstance(ch,bool) and math.isfinite(ch) and 0<ch<=10000:
+                if isinstance(ch,(int,float)) and not isinstance(ch,bool) and math.isfinite(ch) and 0<=ch<=10000:
                     channels[npc]=min(ch,channels.get(npc,ch))
             for npc,ch in channels.items():
-                p=reliable_rate(db,table,npc,item,ch)
-                if p is None or p<=0: continue
+                info=rate_info(db,table,npc,item,ch)
+                if not info: continue
+                p,source,verified=info
+                # No unverified chance contributes to any ranked income, including vendor loot.
+                if not verified or p<=0: continue
                 # Ordinary loot and skinning are separate opportunities. With
                 # unknown correlation use the larger probability as a conservative
                 # bound, while preserving the sum of expected item quantities.
@@ -179,8 +192,9 @@ def catalog(db,prices,level,skills):
                     total=entry['chance']*entry['mean_quantity']+p
                     entry['chance']=max(entry['chance'],p)
                     entry['mean_quantity']=total/entry['chance']
+                    entry['source']+=' + '+source
                 else:
-                    loot[npc][item]=dict(item_id=int(item),name=meta[0],chance=p,mean_quantity=1,vendor_copper=max(0,vendor or 0),tradable=tradable,source='ForeverDB conservative drop estimate',requires=[])
+                    loot[npc][item]=dict(item_id=int(item),name=meta[0],chance=p,mean_quantity=1,vendor_copper=max(0,vendor or 0),tradable=tradable,source=source,requires=[])
                 if tradable and prices.get(item,{}).get('unit_copper',0)*.95>max(0,vendor or 0): eligible.add(npc)
     index=map_index(db)
     for npc in sorted(eligible):
