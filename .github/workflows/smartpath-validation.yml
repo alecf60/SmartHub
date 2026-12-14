@@ -1,0 +1,12 @@
+name: SmartPath routing regression
+on:
+  push:
+    branches: [smartpath-taxi-loop]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y lua5.1
+      - run: luac5.1 -p source/SmartPath/SmartPath.lua source/SmartPath/Engine/Adapter.lua
+      - run: lua5.1 source/SmartPath/test_taxi_loop.lua

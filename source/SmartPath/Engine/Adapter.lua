@@ -210,7 +210,17 @@ function Adapter.IsTravelSpell(id)
     return false
 end
 
-local function buildOptions(a,b,db,walks)
+-- A completed departure is not a valid flight destination again during the
+-- same journey. The restriction is local to this request, never SavedVariables.
+function Adapter.FilterTaxiPaths(paths,departed)
+    if not departed or not next(departed) then return paths end
+    local filtered={}
+    for _,edge in ipairs(paths) do
+        if not departed[edge.to] then filtered[#filtered+1]=edge end
+    end
+    return filtered
+end
+local function buildOptions(a,b,db,walks,departed)
     local faction=UnitFactionGroup('player')
     local routes=routesForFaction(faction)
     local known={}; local unknown={}; for id,node in pairs(ns.TaxiNodes) do
@@ -219,14 +229,14 @@ local function buildOptions(a,b,db,walks)
     end
     local profile,settings=movementProfile(db)
     local teleports,teleportReady=travelOptions(db,a)
-    return {from=world(a),to=world(b),now=ns.NowMs(),walkSpeed=7,walkDuration=function(yards) return movement(settings,yards) end,strictFastest=true,cache=plannerCache,walkProfile=profile,
-        faction=faction,class=select(2,UnitClass('player')),otherFaction=false,taxiKnown=known,docks=ns.Docks,routes=routes,taxiNodes=ns.TaxiNodes,taxiPaths=ns.TaxiPaths,
+    return {from=world(a),to=world(b),now=ns.NowMs(),walkSpeed=7,walkDuration=function(yards) return movement(settings,yards) end,strictFastest=true,cache=(departed and next(departed)) and {} or plannerCache,walkProfile=profile,
+        faction=faction,class=select(2,UnitClass('player')),otherFaction=false,taxiKnown=known,docks=ns.Docks,routes=routes,taxiNodes=ns.TaxiNodes,taxiPaths=Adapter.FilterTaxiPaths(ns.TaxiPaths,departed),
         portals=ns.Portals,teleports=teleports,teleportReady=teleportReady,hearthMinimumSavings=0,landmasses=ns.Landmasses,baked=ns.Walks,bakedZones=ns.WalkZones,walks=walks,anchors=ns.db and ns.Timetable.Anchors() or {},taxiTimes=ns.db and ns.TaxiTimes.Snapshot() or nil},unknown,settings
 end
 local function key(a,b) return string.format('%d:%.6f:%.6f:%s>%d:%.6f:%.6f:%s',a.map,a.x,a.y,tostring(a.z or ''),b.map,b.x,b.y,tostring(b.z or '')) end
-function Adapter.Plan(a,b,db,callback)
+function Adapter.Plan(a,b,db,callback,departed)
     local cancelled=false; local job; local probes,walks={},{}; local attempts=0
-    local options,unknown,settings=buildOptions(a,b,db,walks)
+    local options,unknown,settings=buildOptions(a,b,db,walks,departed)
     -- A verified local route is an independent baseline, not just a graph estimate.
     local direct, directChecked
     local function done(r,reason)
@@ -252,7 +262,7 @@ function Adapter.Plan(a,b,db,callback)
             elseif leg.mode=='teleport' then
                 step.transport='Teleport'; step.spell=leg.teleport.actual or leg.teleport.spell; step.label='Use '..leg.teleport.label; step.point.name=leg.teleport.label
             elseif leg.mode=='flight' then
-                step.transport='Fly'; step.label='Fly to '..n
+                step.transport='Fly'; step.label='Fly to '..n; step.departureTaxi=leg.from.id; step.arrivalTaxi=leg.to.id
                 for _,hop in ipairs(leg.hops or {}) do if unknown[hop.from] or unknown[hop.to] then r.unknownFlight=true end end
             else
                 step.transport=leg.mode; step.label='Take '..leg.mode..' to '..n
