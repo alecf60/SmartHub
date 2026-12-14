@@ -10,6 +10,7 @@ local departedTaxi={}
 local flightDeparture,landingUntil,landingPoint,landingStable
 local flightTarget
 local flightOrigin
+local lastTaxiDeparture,lastTaxiPosition,lastTaxiAt
 local travelSignature,travelCast,travelStarted,travelOrigin,travelLoading
 local travelChecks={}
 local function targetKey(b) return string.format('%s:%.5f:%.5f',b.map,b.x,b.y) end
@@ -378,8 +379,10 @@ f:SetScript('OnEvent',function(_,e,arg,...)
             local p=pinPoint(); if p and (not target or target.map~=p.map or target.x~=p.x or target.y~=p.y) then selectPoint(p,'pin') end
         end
     elseif e=='TAXIMAP_OPENED' and db then
-        local ok,updated=pcall(backend().Scan,db)
-        if ok and updated then revision=revision+1; if target then route=plan(player(),target) end
+        local ok,updated,currentTaxi=pcall(backend().Scan,db)
+        if ok and updated then
+            lastTaxiDeparture=currentTaxi; lastTaxiPosition=player(); lastTaxiAt=GetTime()
+            revision=revision+1; if target then route=plan(player(),target) end
         elseif not ok then say('Flight data unavailable: '..tostring(updated)) end
     end
 end)
@@ -415,7 +418,10 @@ f:SetScript('OnUpdate',function(_,dt)
         -- Save the departure before clearing route state; never guess an NPC ID
         -- from a zone name or ban a flight that the player never took.
         flightDeparture=nil; flightTarget=target and targetKey(target); flightOrigin=current
-        if target and route then
+        if target and lastTaxiDeparture and lastTaxiPosition and lastTaxiAt and GetTime()-lastTaxiAt<120 and (not current or dist(current,lastTaxiPosition)<250) then
+            flightDeparture=lastTaxiDeparture; flightOrigin=lastTaxiPosition
+        end
+        if target and route and not flightDeparture then
             for _,step in ipairs(route.steps) do
                 if step.transport then
                     if step.transport=='Fly' and step.departureTaxi and current and dist(current,step.from)<200 then
@@ -425,6 +431,7 @@ f:SetScript('OnUpdate',function(_,dt)
                 end
             end
         end
+        lastTaxiDeparture=nil; lastTaxiPosition=nil; lastTaxiAt=nil
         local pending=backendPending.active; backendPending.active=nil
         if pending and pending.cancel then pcall(pending.cancel) end
         backendCache.active=nil; revision=revision+1; route=nil; animP=nil; animQ=nil

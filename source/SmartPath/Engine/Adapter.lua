@@ -353,17 +353,17 @@ end
 function Adapter.Scan(db)
     if not GetTaxiMapID or not C_TaxiMap or not TaxiNodeGetType then return false end
     local map=GetTaxiMapID(); if not map then return false end
-    local nodes=C_TaxiMap.GetAllTaxiNodes(map) or {}; local listed={}; local continent
+    local nodes=C_TaxiMap.GetAllTaxiNodes(map) or {}; local listed={}; local continent,currentTaxi
     db.engineTaxi=db.engineTaxi or {}
     for _,node in ipairs(nodes) do
         local k=node.slotIndex and TaxiNodeGetType(node.slotIndex)
         local data=ns.TaxiNodes[node.nodeID]
-        if data and (k=='CURRENT' or k=='REACHABLE') then listed[node.nodeID]=true; db.engineTaxi[node.nodeID]=true; continent=data.map end
+        if data and (k=='CURRENT' or k=='REACHABLE') then listed[node.nodeID]=true; db.engineTaxi[node.nodeID]=true; continent=data.map; if k=='CURRENT' then currentTaxi=node.nodeID end end
     end
     if not continent then return false end
     -- Only rule out a directly linked node; disconnected taxi networks can show known nodes as DISTANT.
     for _,edge in ipairs(ns.TaxiPaths) do
         if listed[edge.from] and not listed[edge.to] and ns.TaxiNodes[edge.to].map==continent and not ns.TaxiNodes[edge.to].class then db.engineTaxi[edge.to]=false end
     end
-    return true
+    return true,currentTaxi
 end
