@@ -21,3 +21,20 @@ class RateTests(unittest.TestCase):
         self.assertIsNone(reliable_rate({},'drop','1','2',0))
     def test_zero_observed(self):
         self.assertEqual(reliable_rate({'seen':{'c1':{'2':[0,100]}}},'drop','1','2',2000),0)
+
+class SharedCountTests(unittest.TestCase):
+    def test_solo_denominator_and_quantity(self):
+        from farm_universe import observed_channels
+        shared={'mobs':{'1':{'buckets':{'1':{'kills':200,'lootable':160,'opened':100,'items':{'2':{'drops':25,'qty':50}}},'2':{'kills':100,'lootable':100,'opened':100,'items':{'2':{'drops':90,'qty':90}}}}}}}
+        row=list(observed_channels(shared))[0]
+        self.assertAlmostEqual(row[3],.2)
+        self.assertEqual(row[4],2)
+    def test_skin_separate(self):
+        from farm_universe import observed_channels
+        row=list(observed_channels({'mobs':{'1':{'skins':{'skinned':200,'items':{'2':{'drops':100,'qty':150}}}}}}))[0]
+        self.assertEqual(row[2],'skin')
+        self.assertEqual(row[3],.5)
+        self.assertEqual(row[4],1.5)
+    def test_bad_denominator(self):
+        from farm_universe import observed_channels
+        self.assertEqual(list(observed_channels({'mobs':{'1':{'buckets':{'1':{'kills':20,'lootable':10,'opened':30,'items':{'2':{'drops':20,'qty':20}}}}}}})),[])

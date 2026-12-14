@@ -1,0 +1,19 @@
+name: SmartFarm live corpus validation
+on:
+  push:
+    branches: [smartfarm-live-corpus]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest test_farm_rebuild test_farm_history test_farm_market test_farm_rates
+        working-directory: launcher
+      - run: python -m compileall -q launcher
+      - run: |
+          curl --fail --location --max-time 120 https://raw.githubusercontent.com/valcheffnet/DropTables/main/data/shared.json -o /tmp/shared.json
+          python -c "import json,sys,types;sys.modules['hub_update']=types.ModuleType('hub_update');from farm_universe import observed_channels; rows=list(observed_channels(json.load(open('/tmp/shared.json'))));print('Supported observed rows:',len(rows));assert len(rows)>1000;assert any(r[2]=='skin' for r in rows)"
+        working-directory: launcher

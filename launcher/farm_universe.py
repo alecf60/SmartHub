@@ -49,6 +49,59 @@ def database(root):
         if cached: return load_bytes(cached)
         raise
 
+# Live open-data source includes Everloot, EG Link and Drop Tables submissions.
+# Forever Drop Tables contributors, https://github.com/valcheffnet/DropTables
+# Data CC BY-SA 4.0; cached original JSON retains all import notices and credits.
+DROP_URL='https://raw.githubusercontent.com/valcheffnet/DropTables/main/data/shared.json'
+
+def shared_counts(root):
+    path=root/'SmartFarm'/'drop-tables-shared.json'
+    def decode(raw):
+        obj=json.loads(raw)
+        if not isinstance(obj.get('mobs'),dict) or not obj['mobs']:
+            raise ValueError('Invalid Drop Tables corpus')
+        return obj
+    try:
+        if time.time()-path.stat().st_mtime<DAY:
+            return decode(path.read_bytes())
+    except (OSError,ValueError): pass
+    try:
+        with urlopen(Request(DROP_URL,headers={'User-Agent':'SmartHub/1.2.2'}),timeout=90) as response:
+            raw=response.read(MAX_DOWNLOAD+1)
+        if len(raw)>MAX_DOWNLOAD: raise ValueError('Drop Tables corpus too large')
+        obj=decode(raw)
+        hub_update.atomic(path,raw)
+        return obj
+    except Exception:
+        try: return decode(path.read_bytes())
+        except (OSError,ValueError): return {}
+
+def observed_channels(shared):
+    """Yield item, NPC, channel, chance, stack size, source.
+    Solo only; never combine overlapping corpora or treat opened corpses as kills.
+    Counts are weighted by upstream, not independent raw trials.
+    """
+    def n(x):
+        return isinstance(x,(int,float)) and not isinstance(x,bool) and math.isfinite(x) and x>=0
+    for npc,mob in shared.get('mobs',{}).items():
+        if not isinstance(mob,dict) or not str(npc).isdigit(): continue
+        for channel,b in (('drop',mob.get('buckets',{}).get('1',{})),('skin',mob.get('skins',{}))):
+            if not isinstance(b,dict): continue
+            kills=b.get('kills',0) if channel=='drop' else b.get('skinned',0)
+            opened=b.get('opened',0) if channel=='drop' else kills
+            lootable=b.get('lootable',0) if channel=='drop' else kills
+            if not all(n(v) for v in (kills,opened,lootable)) or not 20<=opened<=lootable<=kills: continue
+            for item,v in b.get('items',{}).items():
+                if not isinstance(v,dict) or not str(item).isdigit(): continue
+                hits,qty=v.get('drops',0),v.get('qty',0)
+                if not all(n(x) for x in (hits,qty)) or not 0<hits<=opened or not hits<=qty: continue
+                # Conditional corpse chance times the fraction of kills with loot.
+                # Small samples use a conservative bound; larger samples use the
+                # documented observed rate, not a Classic estimate.
+                p=(hits/opened if opened>=100 and hits<opened else lower_rate(hits,opened))*lootable/kills
+                source='Forever Drop Tables (incl. Everloot/EG Link): %g/%g opened; %g/%g lootable; %s'%(hits,opened,lootable,kills,channel)
+                yield str(item),str(npc),channel,p,qty/hits,source
+
 def map_index(db):
     result=collections.defaultdict(list)
     for row in db.get('umaa',{}).values():
@@ -162,11 +215,15 @@ def market_eligible(meta,info,price):
     if price.get('nearby_listings',0)<2 or price.get('nearby_units',0)<(2 if meta[4] in (2,4,9) else 5): return False
     return price.get('unit_copper',0)>0
 
-def catalog(db,prices,level,skills):
+def catalog(db,prices,level,skills,shared=None):
     loot=collections.defaultdict(dict); eligible=set()
+    observed={(channel,npc,item):(p,qty,source) for item,npc,channel,p,qty,source in observed_channels(shared or {})}
+    by_channel=collections.defaultdict(lambda:collections.defaultdict(dict))
+    for (channel,npc,item),v in observed.items(): by_channel[channel][item][npc]=v
     for table,required in (('drop',[]),('skin',['Skinning'])):
         if not set(required).issubset(skills): continue
-        for item,rows in db.get(table,{}).items():
+        for item in set(db.get(table,{}))|set(by_channel[table]):
+            rows=db.get(table,{}).get(item,[])
             meta=db['item'].get(item)
             if not isinstance(meta,list) or not meta or not meta[0]: continue
             vendor=db.get('iprice',{}).get(item,[0,0])
@@ -178,10 +235,16 @@ def catalog(db,prices,level,skills):
             for npc,ch in pairs(rows):
                 if isinstance(ch,(int,float)) and not isinstance(ch,bool) and math.isfinite(ch) and 0<=ch<=10000:
                     channels[npc]=min(ch,channels.get(npc,ch))
-            for npc,ch in channels.items():
-                info=rate_info(db,table,npc,item,ch)
-                if not info: continue
-                p,source,verified=info
+            for npc in set(channels)|set(by_channel[table].get(item,{})):
+                ch=channels.get(npc,0)
+                direct=observed.get((table,npc,item))
+                qty=1
+                if direct and not (table=='drop' and (npc,item) in WOWHEAD_FOREVER):
+                    p,qty,source=direct; verified=True
+                else:
+                    info=rate_info(db,table,npc,item,ch)
+                    if not info: continue
+                    p,source,verified=info
                 # No unverified chance contributes to any ranked income, including vendor loot.
                 if not verified or p<=0: continue
                 # Ordinary loot and skinning are separate opportunities. With
@@ -189,12 +252,12 @@ def catalog(db,prices,level,skills):
                 # bound, while preserving the sum of expected item quantities.
                 entry=loot[npc].get(item)
                 if entry:
-                    total=entry['chance']*entry['mean_quantity']+p
+                    total=entry['chance']*entry['mean_quantity']+p*qty
                     entry['chance']=max(entry['chance'],p)
                     entry['mean_quantity']=total/entry['chance']
                     entry['source']+=' + '+source
                 else:
-                    loot[npc][item]=dict(item_id=int(item),name=meta[0],chance=p,mean_quantity=1,vendor_copper=max(0,vendor or 0),tradable=tradable,source=source,requires=[])
+                    loot[npc][item]=dict(item_id=int(item),name=meta[0],chance=p,mean_quantity=qty,vendor_copper=max(0,vendor or 0),tradable=tradable,source=source,requires=[])
                 if tradable and prices.get(item,{}).get('unit_copper',0)*.95>max(0,vendor or 0): eligible.add(npc)
     index=map_index(db)
     for npc in sorted(eligible):

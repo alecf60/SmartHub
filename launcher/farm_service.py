@@ -79,7 +79,7 @@ class Service:
         def worker():
             try:
                 data=farm_history.adjust(self.root,farm_blizzard.snapshot(*auth,HOUSE))
-                data['farms']=list(farm_universe.catalog(farm_universe.database(self.root),data['prices'],level,skills))
+                data['farms']=list(farm_universe.catalog(farm_universe.database(self.root),data['prices'],level,skills,farm_universe.shared_counts(self.root)))
                 rows=farm_rank.rank(data,level,skills)
                 # Retain competing sources and secondary loot for local exclusions.
                 # Bound the transmitted snapshot while keeping diverse candidates.
@@ -91,7 +91,7 @@ class Service:
                     if len(chosen)>=500: break
                 rows=chosen
                 if not rows: raise ValueError('No eligible priced farms')
-                payload=('SmartFarmData = '+farm_rank.lua({'timestamp':data['timestamp'],'rows':rows,'rate_model':5,'target_model':5,'market_model':4,'history_days':data['history_days'],'history_snapshots':data['history_snapshots']})+'\n').encode('ascii')
+                payload=('SmartFarmData = '+farm_rank.lua({'timestamp':data['timestamp'],'rows':rows,'rate_model':5,'target_model':6,'market_model':4,'history_days':data['history_days'],'history_snapshots':data['history_snapshots']})+'\n').encode('ascii')
                 with LOCK:
                     if generation!=self.generation or not (addon/'SmartFarm.toc').is_file(): return
                     # Reject older source snapshots rather than overwriting fresher rankings.
