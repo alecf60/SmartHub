@@ -29,7 +29,7 @@ def rank(data, level=60, skills=(), kills=270):
             # Incidental rare drops still have vendor value but cannot label a farm.
             eligible=bool(loot.get('tradable',False) and price*.95>vendor)
             auction_units=(min(hourly,number(sold)) if sold is not None else hourly) if eligible else 0
-            loot_values.append(dict(id=int(id),name=loot['name'],chance=chance,quantity=units,vendor=vendor,price=price,auction=eligible,**({'sold':sold} if sold is not None else {})))
+            loot_values.append(dict(id=int(id),name=loot['name'],chance=chance,quantity=units,vendor=vendor,price=price,auction=eligible,source=loot['source'],**({'sold':sold} if sold is not None else {})))
             value=auction_units*price*.95+(hourly-auction_units)*vendor
             total+=value
             if value>0: breakdown.append(dict(name=loot['name'],gph=value/10000,source=loot['source']))
