@@ -6,6 +6,11 @@ local backendCache,backendPending={},{}
 local routeReason,selectedQuestID
 local direction
 local routeRevision
+local departedTaxi={}
+local flightDeparture,landingUntil,landingPoint,landingStable
+local flightTarget
+local flightOrigin
+local lastTaxiDeparture,lastTaxiPosition,lastTaxiAt
 local travelSignature,travelCast,travelStarted,travelOrigin,travelLoading
 local travelChecks={}
 local function targetKey(b) return string.format('%s:%.5f:%.5f',b.map,b.x,b.y) end
@@ -35,9 +40,10 @@ local methods={{'mount60','60% mount',11.2,3},{'mount100','100% mount',14,3},{'t
 local function plan(a,b,channel)
     if not a or not b then return end
     channel=channel or 'active'
+    if channel=='active' and (UnitOnTaxi('player') or landingUntil) then return nil,'calculating' end
     local key=targetKey(b)
     -- A click on a hovered marker adopts its search rather than launching a second one.
-    if channel=='active' then
+    if channel=='active' and not next(departedTaxi) then
         local cached=backendCache.hover
         if cached and cached.key==key and cached.rev==revision and GetTime()-cached.at<30 and dist(a,cached.origin)<100 then
             backendCache.active=cached; backendCache.hover=nil
@@ -57,10 +63,11 @@ local function plan(a,b,channel)
             local channel=request.channel
             if backendPending[channel]~=request then return end
             backendPending[channel]=nil
+            if request.rev~=revision or (channel=='active' and (UnitOnTaxi('player') or landingUntil)) then return end
             backendCache[channel]={key=key,at=GetTime(),origin=a,rev=request.rev,route=r,reason=reason}
             if channel=='active' and target and target.map==b.map and math.abs(target.x-b.x)<.00001 and math.abs(target.y-b.y)<.00001 then route=r; routeReason=reason; routeRevision=request.rev end
         end
-        local ok,cancel=pcall(backend().Plan,a,b,db,received)
+        local ok,cancel=pcall(backend().Plan,a,b,db,received,channel=='active' and departedTaxi or nil)
         if ok then request.cancel=cancel else received(nil,'Planner error: '..tostring(cancel)) end
         if backendPending[channel]~=request then local result=backendCache[channel]; return result and result.route,result and result.reason end
     end
@@ -104,7 +111,7 @@ end)
 arrow:SetScript('OnDragStop',stopArrowDrag)
 arrow:SetScript('OnHide',stopArrowDrag)
 local tex=arrow:CreateTexture(nil,'ARTWORK'); tex:SetSize(48,48); tex:SetPoint('TOP'); tex:SetTexture('Interface\\AddOns\\SmartPath\\Arrow'); local label=arrow:CreateFontString(nil,'OVERLAY','GameFontNormal'); label:SetPoint('TOP',tex,'BOTTOM',0,-2); local distance=arrow:CreateFontString(nil,'OVERLAY','GameFontHighlightSmall'); distance:SetPoint('TOP',label,'BOTTOM',0,-3)
-local function clear() local p=backendPending.active; backendPending.active=nil; if p and type(p.cancel)=='function' then pcall(p.cancel) end; backendCache.active=nil; target=nil; route=nil; kind=nil; selectedQuestID=nil; animP=nil; animQ=nil; transportWait=nil; arrow:Hide() end
+local function clear() departedTaxi={}; flightDeparture=nil; flightTarget=nil; flightOrigin=nil; local p=backendPending.active; backendPending.active=nil; if p and type(p.cancel)=='function' then pcall(p.cancel) end; backendCache.active=nil; target=nil; route=nil; kind=nil; selectedQuestID=nil; animP=nil; animQ=nil; transportWait=nil; arrow:Hide() end
 local function destinationDistance(p,q)
     local d=dist(p,q)
     if d<math.huge then return math.floor(d)..' yd to destination' end
@@ -372,8 +379,10 @@ f:SetScript('OnEvent',function(_,e,arg,...)
             local p=pinPoint(); if p and (not target or target.map~=p.map or target.x~=p.x or target.y~=p.y) then selectPoint(p,'pin') end
         end
     elseif e=='TAXIMAP_OPENED' and db then
-        local ok,updated=pcall(backend().Scan,db)
-        if ok and updated then revision=revision+1; if target then route=plan(player(),target) end
+        local ok,updated,currentTaxi=pcall(backend().Scan,db)
+        if ok and updated then
+            lastTaxiDeparture=currentTaxi; lastTaxiPosition=player(); lastTaxiAt=GetTime()
+            revision=revision+1; if target then route=plan(player(),target) end
         elseif not ok then say('Flight data unavailable: '..tostring(updated)) end
     end
 end)
@@ -404,9 +413,55 @@ f:SetScript('OnUpdate',function(_,dt)
     if elapsed<.10 then return end
     elapsed=0
     local taxi=UnitOnTaxi('player')
-    if not taxi and onTaxi then revision=revision+1; route=nil; animP=nil; animQ=nil; if target then route=plan(player(),target) end end
+    local current=(target or travelCast or onTaxi or landingUntil) and player()
+    if taxi and not onTaxi then
+        -- Save the departure before clearing route state; never guess an NPC ID
+        -- from a zone name or ban a flight that the player never took.
+        flightDeparture=nil; flightTarget=target and targetKey(target); flightOrigin=current
+        if target and lastTaxiDeparture and lastTaxiPosition and lastTaxiAt and GetTime()-lastTaxiAt<120 and (not current or dist(current,lastTaxiPosition)<250) then
+            flightDeparture=lastTaxiDeparture; flightOrigin=lastTaxiPosition
+        end
+        if target and route and not flightDeparture then
+            for _,step in ipairs(route.steps) do
+                if step.transport then
+                    if step.transport=='Fly' and step.departureTaxi and current and dist(current,step.from)<200 then
+                        flightDeparture=step.departureTaxi; flightOrigin=step.from
+                    end
+                    break
+                end
+            end
+        end
+        lastTaxiDeparture=nil; lastTaxiPosition=nil; lastTaxiAt=nil
+        local pending=backendPending.active; backendPending.active=nil
+        if pending and pending.cancel then pcall(pending.cancel) end
+        backendCache.active=nil; revision=revision+1; route=nil; animP=nil; animQ=nil
+        landingUntil=nil; landingPoint=nil; landingStable=nil
+    elseif not taxi and onTaxi then
+        -- UnitOnTaxi can clear before the client publishes the landing position.
+        landingUntil=GetTime()+1.5; landingPoint=nil; landingStable=nil
+        revision=revision+1; route=nil; animP=nil; animQ=nil
+    end
     onTaxi=taxi
-    local current=(target or travelCast) and player()
+    if landingUntil then
+        if current then
+            if not landingPoint or current.map~=landingPoint.map or dist(current,landingPoint)>30 then
+                landingPoint=current; landingStable=GetTime()
+            end
+        end
+        if GetTime()<landingUntil or not landingStable or GetTime()-landingStable<.5 or not current then
+            arrow:Hide(); return
+        end
+        landingUntil=nil; landingPoint=nil; landingStable=nil
+        if target and flightTarget==targetKey(target) and flightDeparture and flightOrigin and dist(current,flightOrigin)>200 then
+            departedTaxi[flightDeparture]=true
+        end
+        flightDeparture=nil; flightOrigin=nil; flightTarget=nil
+        -- Hover results were calculated without journey history.
+        local pending=backendPending.hover; backendPending.hover=nil
+        if pending and pending.cancel then pcall(pending.cancel) end
+        backendCache.active=nil; backendCache.hover=nil; revision=revision+1
+        refresh=3
+    end
     if travelCast and current then
         local moved=travelOrigin and (current.c~=travelOrigin.c or dist(current,travelOrigin)>300)
         if travelLoading and (moved or travelCast==8690 or travelCast==556) and GetTime()-travelStarted<60 then
