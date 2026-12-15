@@ -1,0 +1,12 @@
+name: SmartFarm tracking validation
+on:
+  push:
+    branches: [smartfarm-one-click-tracking]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y lua5.1
+      - run: find source/SmartFarm -name '*.lua' -exec luac5.1 -p {} \;
+      - run: lua5.1 source/SmartFarm/test_tracking.lua

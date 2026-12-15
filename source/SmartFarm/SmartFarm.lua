@@ -46,7 +46,7 @@ local function pin(v)
  end
  C_Timer.After(.25,activate)
 end
-local scroll=CreateFrame('ScrollFrame','SmartFarmRankScroll',f,'UIPanelScrollFrameTemplate');scroll:SetPoint('TOPLEFT',10,-80);scroll:SetPoint('BOTTOMRIGHT',-28,20)
+local scroll=CreateFrame('ScrollFrame','SmartFarmRankScroll',f,'UIPanelScrollFrameTemplate');scroll:SetPoint('TOPLEFT',10,-80);scroll:SetPoint('BOTTOMRIGHT',-28,53)
 local content=CreateFrame('Frame',nil,scroll);content:SetSize(350,220);scroll:SetScrollChild(content)
 local rows={};local displayed={};local rowHeight=22
 -- Native item tooltip plus a separate farming tooltip, both owned by the row.
@@ -82,7 +82,7 @@ local function showFarmTips(row)
  farmTip:AddLine(v.source or 'Unverified older snapshot',.8,.8,.8,true)
  farmTip:AddLine('AH price: '..coin(v.price),1,1,1)
  farmTip:AddLine(string.format('Kills/hr: %.0f | Units/hr: %.1f',v.rate or 0,v.expected_units or 0))
- local measured=SmartFarmObservedRate and SmartFarmObservedRate(v);if measured then farmTip:AddLine('Personal observed throughput',.6,1,.6) end
+ local measured=SmartFarmObservedRate and SmartFarmObservedRate(v);if measured then farmTip:AddLine('Personal looted corpses/hr: '..math.floor(measured)..' (conservative)',.6,1,.6,true) end
  farmTip:AddLine('Selected item: '..coin(v.contribution or 0)..'/hr')
  farmTip:AddLine('Estimated farm income: '..coin(v.gph*10000)..'/hr',1,.82,.35)
  for i=1,math.min(4,#(v.breakdown or {})) do local l=v.breakdown[i];farmTip:AddLine(l.name..': '..coin(l.gph*10000)..'/hr',.8,.8,.8) end
@@ -151,12 +151,14 @@ local function refreshExclusions()
 end
 function SmartFarmToggleExclusions() if exclusions:IsShown() then exclusions:Hide() else refreshExclusions();exclusions:Show();exclusions:Raise() end end
 exclusions:Hide()
-local saleButton
+local saleButton,trackingButton,trackingStatus
 local function layout()
  local width=f:GetWidth();local w=math.max(1,width-38);local narrow=width<285;local showPrice=width>=350
  rowHeight=narrow and 38 or 22;content:SetWidth(w);status:SetWidth(width-24);status:SetWordWrap(false)
  title:SetText(width<260 and 'SmartFarm' or 'SmartFarm | Top 10')
  if saleButton then saleButton:SetWidth(width<260 and 60 or 76) end
+ if trackingButton then trackingButton:SetWidth(math.min(150,width-28)) end
+ if trackingStatus then trackingStatus:SetWidth(width-24) end
  header:SetText(narrow and 'Farm / Gold per hour' or 'Item')
  priceHeader:ClearAllPoints();priceHeader:SetPoint('TOPRIGHT',f,'TOPRIGHT',-126,-62);priceHeader:SetShown(showPrice)
  goldHeader:ClearAllPoints();goldHeader:SetPoint('TOPRIGHT',f,'TOPRIGHT',-38,-62);goldHeader:SetShown(not narrow)
@@ -179,7 +181,7 @@ function SmartFarmRefreshRanks()
  local d=prefs();local rate=d and d.killsPerHour or 270;local blocked=blacklist();displayed={}
  for _,original in ipairs(data.rows or {}) do
   local v={};for k,x in pairs(original) do v[k]=x end
-  local measured=SmartFarmObservedRate and SmartFarmObservedRate(v);local newRate=measured and math.min(rate,measured) or math.min(rate,3600/math.max(1,v.seconds_per_action or 12),(v.spawns or 1)*3600/math.max(1,v.respawn or 300));local oldRate=math.max(1,v.rate or 80)
+  local measured=SmartFarmObservedRate and SmartFarmObservedRate(v);local baseline=math.min(rate,3600/math.max(1,v.seconds_per_action or 12),(v.spawns or 1)*3600/math.max(1,v.respawn or 300));local newRate=measured and math.min(baseline,measured) or baseline;local oldRate=math.max(1,v.rate or 80)
   if v.loot_values then
    local total=newRate*(v.coin_per_kill or 0);local best=0;v.item_id=nil;v.breakdown={};v.coin_income=total
    for _,l in ipairs(v.loot_values) do local units=newRate*l.chance*l.quantity;local a=l.auction and not blocked[tostring(l.id)] and math.min(units,l.sold or units) or 0;local value=a*l.price*.95+(units-a)*l.vendor;total=total+value;if value>0 then v.breakdown[#v.breakdown+1]={name=l.name,gph=value/10000} end;local uplift=a*(l.price*.95-l.vendor);if uplift>best then best=uplift;v.name=l.name;v.item_id=l.id;v.price=l.price;v.chance=l.chance;v.source=l.source or 'Unverified older snapshot';v.contribution=value;v.expected_units=units end end;table.sort(v.breakdown,function(a,b) return a.gph>b.gph end)
@@ -198,12 +200,22 @@ f:SetResizable(true);if f.SetResizeBounds then f:SetResizeBounds(180,140,760,600
 local grip=CreateFrame('Button',nil,f);grip:SetSize(18,18);grip:SetPoint('BOTTOMRIGHT',-4,4);grip:SetNormalTexture('Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up');grip:SetHighlightTexture('Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight');grip:SetPushedTexture('Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down');grip:SetFrameLevel(f:GetFrameLevel()+15);grip:SetScript('OnMouseDown',function(_,key) if key=='LeftButton' then f:StartSizing('BOTTOMRIGHT') end end);grip:SetScript('OnMouseUp',function() f:StopMovingOrSizing();f:SavePosition() end);grip:SetScript('OnHide',function() f:StopMovingOrSizing() end)
 f:SetScript('OnSizeChanged',layout)
 saleButton=U.Button(f.head,'Settings',76,23,function() SmartFarmToggleSaleSettings() end);saleButton:SetPoint('RIGHT',f.close,'LEFT',-3,0);saleButton:SetFrameLevel(f.head:GetFrameLevel()+5);saleButton:RegisterForClicks('LeftButtonUp');saleButton:EnableMouse(true)
+trackingButton=U.Button(f,'Start Tracking',150,23,function() SmartFarmToggleTracking() end)
+trackingButton:SetPoint('BOTTOM',0,20);trackingButton:SetFrameLevel(f:GetFrameLevel()+15)
+trackingButton:RegisterForClicks('LeftButtonUp');trackingButton:EnableMouse(true)
+trackingStatus=f:CreateFontString(nil,'OVERLAY','GameFontHighlightSmall')
+trackingStatus:SetPoint('BOTTOM',0,5);trackingStatus:SetJustifyH('CENTER')
+function SmartFarmUpdateTrackingButton()
+ trackingButton:SetText(SmartFarmTrackingActive() and 'Stop Tracking' or 'Start Tracking')
+ trackingStatus:SetText(SmartFarmTrackingStatus())
+end
+SmartFarmUpdateTrackingButton()
 f.close:SetFrameLevel(f:GetFrameLevel()+21)
 local function setOverlayWanted(wanted)
  local d=prefs();if d then d.overlayShown=wanted end
  if wanted then f:Show() else f:Hide() end
 end
-f:SetScript('OnShow',function() removeEscapeRegistration();local d=prefs();if d then U.OverlayOpacity(d.overlayOpacity or .85) end;SmartFarmRefreshRanks() end)
+f:SetScript('OnShow',function() SmartFarmUpdateTrackingButton();removeEscapeRegistration();local d=prefs();if d then U.OverlayOpacity(d.overlayOpacity or .85) end;SmartFarmRefreshRanks() end)
 -- Loading screens and UI teardown must never change the user's preference.
 f:SetScript('OnHide',hideFarmTips)
 f.close:SetScript('OnClick',function() setOverlayWanted(false) end)

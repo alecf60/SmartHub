@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: SmartFarm
 ## Notes: Open-world farm rankings
-## Version: 2.0.1
+## Version: 2.0.2
 ## SavedVariables: SmartFarmSaleDB
 Data.lua
 Style.lua
