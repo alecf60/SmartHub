@@ -11,20 +11,6 @@ local function location()
  return map,p.x,p.y,info and info.name or ('Map '..map)
 end
 local function group() return SF.safe(IsInGroup) or SF.safe(IsInRaid) end
-local function zoneMap(map)
- local visited={}
- for i=1,12 do
-  if not SF.num(map) or map==0 or visited[map] then return end
-  visited[map]=true
-  local info=SF.safe(C_Map and C_Map.GetMapInfo,map)
-  if not info then return map end
-  if info.mapType==3 then return map end
-  if not SF.num(info.parentMapID) or info.parentMapID==0 then return map end
-  -- Only ascend subzone/dungeon maps, not a zone into an entire continent.
-  if not SF.num(info.mapType) or info.mapType<4 then return map end
-  map=info.parentMapID
- end
-end
 local function checkpoint()
  if not active or not SF.db then return end
  active.elapsed=active.elapsed or 0
@@ -37,11 +23,6 @@ end
 local function context()
  if group() then return 'in a group' end
  if SF.safe(IsInInstance) then return 'inside an instance' end
- local map=SF.safe(C_Map and C_Map.GetBestMapForUnit,'player')
- if SF.num(map) and map>0 and map~=active.map then
-  local here,origin=zoneMap(map),zoneMap(active.map)
-  if here and origin and here~=origin then return 'outside the starting zone' end
- end
 end
 local function reconcile()
  if not active then return end
