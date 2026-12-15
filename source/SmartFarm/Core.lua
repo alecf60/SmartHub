@@ -46,7 +46,7 @@ function SF.value(id,q,market)
  return q*math.max(vendor,listed),listed>vendor and 'AH' or 'vendor',info
 end
 function SF.finish(session,elapsed,db)
- if not session or elapsed<900 or session.invalid or (session.kills==0 and not next(session.items) and session.coin==0) then return nil end
+ if not session or (elapsed<900 and not session.interrupted) or elapsed<=0 or session.invalid or (session.kills==0 and not next(session.items) and session.coin==0) then return nil end
  local lead,best=nil,0
  for id,v in pairs(session.mobs) do if v.count>best or (v.count==best and tostring(id)<tostring(lead)) then lead,best=id,v.count end end
  local farm
@@ -60,7 +60,7 @@ function SF.finish(session,elapsed,db)
  end
  farm.seconds=farm.seconds+elapsed;farm.sessions=farm.sessions+1;farm.kills=farm.kills+session.kills;farm.coin=farm.coin+session.coin
  farm.unknownKills=farm.unknownKills+(session.unknownKills or 0)
- farm.partial=farm.partial or session.hidden or session.moneyUnparsed or session.lootUnparsed or false
+ farm.partial=farm.partial or elapsed<900 or session.hidden or session.moneyUnparsed or session.lootUnparsed or false
  for id,q in pairs(session.items) do farm.items[id]=(farm.items[id] or 0)+q end
  for id,v in pairs(session.mobs) do local m=farm.mobs[id] or {count=0,name=v.name};m.count=m.count+v.count;m.name=v.name or m.name;farm.mobs[id]=m end
  return farm

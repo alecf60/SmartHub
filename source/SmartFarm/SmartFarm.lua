@@ -117,7 +117,7 @@ end
 local function statusText()
  local a=SF.active()
  track:SetText(a and 'Stop Tracking' or 'Start Tracking');scan:SetText(SF.scanning() and 'Cancel Scan' or 'Scan AH');track.normal=a and P.danger or P.button;track.bg:SetColorTexture(unpack(track.normal));status:SetTextColor(unpack(a and P.accent or P.muted))
- if a then status:SetText(string.format('Recording | %d:%02d | %d kills',math.floor((GetTime()-a.start)/60),math.floor((GetTime()-a.start)%60),a.kills));return end
+ if a then local elapsed=SF.elapsed();status:SetText(string.format('%s | %d:%02d | %d kills',a.paused and 'Paused' or 'Recording',math.floor(elapsed/60),math.floor(elapsed%60),a.kills));return end
  if SF.scanStatus then status:SetText(SF.scanStatus);return end
  local m=SF.market();status:SetText(m.at and ('AH prices: '..date('%m/%d %H:%M',m.at)) or 'No AH scan yet | vendor values')
 end
@@ -143,6 +143,7 @@ local tick=0;f:SetScript('OnUpdate',function(_,dt) tick=tick+dt;if tick>=1 then 
 SLASH_SMARTFARM1='/sf';SlashCmdList.SMARTFARM=function() f:Show() end
 local login=CreateFrame('Frame');login:RegisterEvent('PLAYER_LOGIN');login:SetScript('OnEvent',function()
  if not SF.init() then return end
+ SF.restoreDraft()
  local p=SF.db.position
  if p then f:ClearAllPoints();f:SetPoint('CENTER',UIParent,'CENTER',p.x,p.y);f:SetSize(math.max(300,p.w),math.max(240,p.h)) end
  SF.refresh();if SF.db.shown==false then f:Hide() else f:Show() end
