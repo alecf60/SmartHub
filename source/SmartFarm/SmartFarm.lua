@@ -1,21 +1,75 @@
 local _,SF=...
-local f=CreateFrame('Frame','SmartFarmWindow',UIParent,'BasicFrameTemplateWithInset')
+-- All surfaces use solid vertex colors. No Blizzard inset, parchment, or tiled backdrop.
+local P={base={.055,.088,.096,.97},head={.085,.145,.15,1},line={.24,.38,.37,1},accent={.43,.77,.64,1},text={.93,.96,.94,1},muted={.64,.74,.73,1},gold={1,.82,.43,1},row={.085,.125,.13,.95},alt={.068,.105,.11,.95},hover={.15,.26,.25,1},button={.13,.25,.23,1},danger={.37,.16,.16,1}}
+local function fill(parent,layer,color)
+ local tex=parent:CreateTexture(nil,layer);tex:SetAllPoints(parent);tex:SetColorTexture(unpack(color));return tex
+end
+local function line(parent,point,vertical,color)
+ local tex=parent:CreateTexture(nil,'BORDER');tex:SetColorTexture(unpack(color or P.line))
+ if vertical then tex:SetWidth(1);tex:SetPoint(point,parent,point,0,0);tex:SetPoint(point=='TOPLEFT' and 'BOTTOMLEFT' or 'BOTTOMRIGHT',parent,point=='TOPLEFT' and 'BOTTOMLEFT' or 'BOTTOMRIGHT',0,0)
+ else tex:SetHeight(1);tex:SetPoint(point,parent,point,0,0);tex:SetPoint(point=='TOPLEFT' and 'TOPRIGHT' or 'BOTTOMRIGHT',parent,point=='TOPLEFT' and 'TOPRIGHT' or 'BOTTOMRIGHT',0,0) end
+ return tex
+end
+local function outline(parent)
+ line(parent,'TOPLEFT',false);line(parent,'BOTTOMLEFT',false);line(parent,'TOPLEFT',true);line(parent,'TOPRIGHT',true)
+end
+local function font(parent,size,color)
+ local fs=parent:CreateFontString(nil,'OVERLAY','GameFontHighlight')
+ fs:SetFont(STANDARD_TEXT_FONT or 'Fonts\\FRIZQT__.TTF',size,'');fs:SetTextColor(unpack(color or P.text));fs:SetShadowOffset(0,0)
+ return fs
+end
+local f=CreateFrame('Frame','SmartFarmWindow',UIParent)
+f:SetFrameStrata('MEDIUM');fill(f,'BACKGROUND',P.base);outline(f)
+local head=CreateFrame('Frame',nil,f);head:SetPoint('TOPLEFT',1,-1);head:SetPoint('TOPRIGHT',-1,-1);head:SetHeight(40);fill(head,'BACKGROUND',P.head)
+local stripe=head:CreateTexture(nil,'ARTWORK');stripe:SetColorTexture(unpack(P.accent));stripe:SetHeight(2);stripe:SetPoint('TOPLEFT');stripe:SetPoint('TOPRIGHT')
+local emblem=font(head,12,P.accent);emblem:SetPoint('LEFT',12,0);emblem:SetText('SF')
+f.TitleText=font(head,15,P.text);f.TitleText:SetPoint('LEFT',emblem,'RIGHT',10,0);f.TitleText:SetText('SmartFarm')
+local sub=font(head,10,P.muted);sub:SetPoint('LEFT',f.TitleText,'RIGHT',10,0);sub:SetText('PERSONAL FARMS')
+f.CloseButton=CreateFrame('Button',nil,head);f.CloseButton:SetSize(25,25);f.CloseButton:SetPoint('RIGHT',-8,0)
+local closeBG=fill(f.CloseButton,'BACKGROUND',P.head);local closeText=font(f.CloseButton,16,P.muted);closeText:SetPoint('CENTER');closeText:SetText('×')
+f.CloseButton:SetScript('OnEnter',function() closeBG:SetColorTexture(unpack(P.danger));closeText:SetTextColor(unpack(P.text)) end)
+f.CloseButton:SetScript('OnLeave',function() closeBG:SetColorTexture(unpack(P.head));closeText:SetTextColor(unpack(P.muted)) end)
 f:SetSize(420,360);f:SetPoint('CENTER',UIParent,'CENTER',0,100);f:SetMovable(true);f:SetClampedToScreen(true);f:EnableMouse(true);f:RegisterForDrag('LeftButton')
-f.TitleText:SetText('SmartFarm | Personal Farms')
-f:SetResizable(true);if f.SetResizeBounds then f:SetResizeBounds(260,200,760,700) end
+head:EnableMouse(true);head:RegisterForDrag('LeftButton')
+f:SetResizable(true);if f.SetResizeBounds then f:SetResizeBounds(300,240,760,700) end
 local function save()
  if not SF.db then return end
  local x,y=f:GetCenter();local px,py=UIParent:GetCenter()
  if x and y and px and py then SF.db.position={x=x-px,y=y-py,w=f:GetWidth(),h=f:GetHeight()} end
 end
-f:SetScript('OnDragStart',f.StartMoving);f:SetScript('OnDragStop',function(self) self:StopMovingOrSizing();save() end)
+head:SetScript('OnDragStart',function() f:StartMoving() end);head:SetScript('OnDragStop',function() f:StopMovingOrSizing();save() end)
 local function button(text,w,fn)
- local b=CreateFrame('Button',nil,f,'UIPanelButtonTemplate');b:SetSize(w,25);b:SetText(text);b:SetScript('OnClick',fn);return b
+ local b=CreateFrame('Button',nil,f);b:SetSize(w,30);outline(b);b.bg=fill(b,'BACKGROUND',P.button);b.normal=P.button
+ local caption=font(b,12,P.text);caption:SetPoint('CENTER')
+ function b:SetText(v) caption:SetText(v) end
+ b:SetText(text);b:SetScript('OnClick',fn)
+ b:SetScript('OnEnter',function() b.bg:SetColorTexture(unpack(P.hover)) end)
+ b:SetScript('OnLeave',function() b.bg:SetColorTexture(unpack(b.normal)) end)
+ b:SetScript('OnMouseDown',function() caption:SetPoint('CENTER',0,-1) end)
+ b:SetScript('OnMouseUp',function() caption:SetPoint('CENTER',0,0) end)
+ return b
 end
-local track=button('Start Tracking',128,function() SF.toggle() end);track:SetPoint('TOPLEFT',12,-31)
+local track=button('Start Tracking',128,function() SF.toggle() end);track:SetPoint('TOPLEFT',12,-52)
 local scan=button('Scan AH',105,function() SF.startScan() end);scan:SetPoint('LEFT',track,'RIGHT',5,0)
-local status=f:CreateFontString(nil,'OVERLAY','GameFontHighlightSmall');status:SetPoint('TOPLEFT',12,-64);status:SetPoint('RIGHT',-12,0);status:SetJustifyH('LEFT');status:SetWordWrap(false)
-local scroll=CreateFrame('ScrollFrame',nil,f,'UIPanelScrollFrameTemplate');scroll:SetPoint('TOPLEFT',12,-84);scroll:SetPoint('BOTTOMRIGHT',-30,18)
+local status=font(f,11,P.muted);status:SetPoint('TOPLEFT',13,-93);status:SetPoint('RIGHT',-13,0);status:SetJustifyH('LEFT');status:SetWordWrap(false)
+local heading=CreateFrame('Frame',nil,f);heading:SetPoint('TOPLEFT',12,-116);heading:SetPoint('TOPRIGHT',-12,-116);heading:SetHeight(24);fill(heading,'BACKGROUND',P.head)
+local col1=font(heading,10,P.muted);col1:SetPoint('LEFT',10,0);col1:SetText('RECORDED FARM')
+local col2=font(heading,10,P.gold);col2:SetPoint('RIGHT',10,0);col2:SetText('GOLD / HOUR')
+local scroll=CreateFrame('ScrollFrame',nil,f);scroll:SetPoint('TOPLEFT',12,-143);scroll:SetPoint('BOTTOMRIGHT',-22,26);scroll:EnableMouseWheel(true)
+local rail=CreateFrame('Frame',nil,f);rail:SetPoint('TOPLEFT',scroll,'TOPRIGHT',4,0);rail:SetPoint('BOTTOMRIGHT',scroll,'BOTTOMRIGHT',10,0);fill(rail,'BACKGROUND',P.head)
+local thumb=rail:CreateTexture(nil,'ARTWORK');thumb:SetColorTexture(unpack(P.accent));thumb:SetWidth(4)
+local function syncThumb()
+ local range=math.max(0,scroll:GetVerticalScrollRange());local h=rail:GetHeight()
+ thumb:ClearAllPoints()
+ if range<=0 or h<=0 then thumb:Hide();return end
+ local size=math.max(18,h*h/(h+range));thumb:SetHeight(math.min(h,size));thumb:SetPoint('TOP',rail,'TOP',0,-(h-size)*scroll:GetVerticalScroll()/range);thumb:Show()
+end
+scroll:SetScript('OnMouseWheel',function(self,delta) self:SetVerticalScroll(math.max(0,math.min(self:GetVerticalScrollRange(),self:GetVerticalScroll()-delta*48)));syncThumb() end)
+scroll:SetScript('OnVerticalScroll',syncThumb)
+scroll:SetScript('OnScrollRangeChanged',syncThumb)
+local empty=font(f,13,P.text);empty:SetPoint('CENTER',scroll,'CENTER',0,12);empty:SetText('No recorded farms')
+local emptyHint=font(f,11,P.muted);emptyHint:SetPoint('TOP',empty,'BOTTOM',0,-8);emptyHint:SetText('Track a farm for at least 15 minutes.')
+local footer=font(f,10,P.muted);footer:SetPoint('BOTTOMLEFT',13,8);footer:SetText('Click a farm to navigate')
 local content=CreateFrame('Frame',nil,scroll);content:SetSize(1,1);scroll:SetScrollChild(content)
 local rows={}
 local function coin(v)
@@ -51,35 +105,35 @@ StaticPopupDialogs.SMARTFARM_DELETE={text='Delete this recorded farm permanently
 end,timeout=0,whileDead=true,hideOnEscape=true}
 local function row(i)
  if rows[i] then return rows[i] end
- local b=CreateFrame('Button',nil,content);b:SetHeight(44);b:SetHighlightTexture('Interface\\QuestFrame\\UI-QuestTitleHighlight','ADD');b:RegisterForClicks('LeftButtonUp','RightButtonUp')
- b.icon=b:CreateTexture(nil,'ARTWORK');b.icon:SetSize(24,24);b.icon:SetPoint('LEFT',2,0)
- b.name=b:CreateFontString(nil,'OVERLAY','GameFontNormal');b.name:SetPoint('TOPLEFT',32,-5);b.name:SetJustifyH('LEFT');b.name:SetWordWrap(false)
- b.detail=b:CreateFontString(nil,'OVERLAY','GameFontHighlightSmall');b.detail:SetPoint('TOPLEFT',32,-23);b.detail:SetJustifyH('LEFT');b.detail:SetWordWrap(false)
- b.gold=b:CreateFontString(nil,'OVERLAY','GameFontNormalSmall');b.gold:SetPoint('TOPRIGHT',-2,-5)
- b:SetScript('OnEnter',tooltip);b:SetScript('OnLeave',function() GameTooltip:Hide() end)
+ local b=CreateFrame('Button',nil,content);b:SetHeight(48);b.normal=i%2==0 and P.alt or P.row;b.bg=fill(b,'BACKGROUND',b.normal);b:RegisterForClicks('LeftButtonUp','RightButtonUp')
+ b.icon=b:CreateTexture(nil,'ARTWORK');b.icon:SetSize(28,28);b.icon:SetPoint('LEFT',8,0)
+ b.name=font(b,12,P.text);b.name:SetPoint('TOPLEFT',44,-8);b.name:SetJustifyH('LEFT');b.name:SetWordWrap(false)
+ b.detail=font(b,10,P.muted);b.detail:SetPoint('TOPLEFT',44,-27);b.detail:SetJustifyH('LEFT');b.detail:SetWordWrap(false)
+ b.gold=font(b,12,P.gold);b.gold:SetPoint('TOPRIGHT',-8,-8)
+ b:SetScript('OnEnter',function(self) self.bg:SetColorTexture(unpack(P.hover));tooltip(self) end);b:SetScript('OnLeave',function(self) self.bg:SetColorTexture(unpack(self.normal));GameTooltip:Hide() end)
  b:SetScript('OnClick',function(self,click) if not self.value then return end;if click=='RightButton' then StaticPopup_Show('SMARTFARM_DELETE',nil,nil,self.value.farm.id) else pin(self.value.farm) end end)
  rows[i]=b;return b
 end
 local function statusText()
  local a=SF.active()
- track:SetText(a and 'Stop Tracking' or 'Start Tracking');scan:SetText(SF.scanning() and 'Cancel Scan' or 'Scan AH')
+ track:SetText(a and 'Stop Tracking' or 'Start Tracking');scan:SetText(SF.scanning() and 'Cancel Scan' or 'Scan AH');track.normal=a and P.danger or P.button;track.bg:SetColorTexture(unpack(track.normal));status:SetTextColor(unpack(a and P.accent or P.muted))
  if a then status:SetText(string.format('Recording | %d:%02d | %d kills',math.floor((GetTime()-a.start)/60),math.floor((GetTime()-a.start)%60),a.kills));return end
  if SF.scanStatus then status:SetText(SF.scanStatus);return end
  local m=SF.market();status:SetText(m.at and ('AH prices: '..date('%m/%d %H:%M',m.at)) or 'No AH scan yet | vendor values')
 end
 function SF.refresh()
  if not SF.db then return end
- statusText();local ranked=SF.rank(SF.db,SF.market());local w=math.max(1,f:GetWidth()-44)
- content:SetWidth(w);content:SetHeight(math.max(1,#ranked*45))
+ statusText();local ranked=SF.rank(SF.db,SF.market());local w=math.max(1,f:GetWidth()-34);sub:SetShown(f:GetWidth()>=350)
+ content:SetWidth(w);content:SetHeight(math.max(1,#ranked*50))
  for i,r in ipairs(ranked) do
-  local b=row(i);b.value=r;b:ClearAllPoints();b:SetPoint('TOPLEFT',0,-(i-1)*45);b:SetWidth(w)
-  b.name:SetWidth(math.max(1,w-140));b.detail:SetWidth(math.max(1,w-36));b.name:SetText(i..'. '..r.name);b.detail:SetText(r.farm.zone..' | '..r.mob)
+  local b=row(i);b.value=r;b:ClearAllPoints();b:SetPoint('TOPLEFT',0,-(i-1)*50);b:SetWidth(w)
+  b.name:SetWidth(math.max(1,w-154));b.detail:SetWidth(math.max(1,w-52));b.name:SetText(i..'. '..r.name);b.detail:SetText(r.farm.zone..' | '..r.mob)
   b.gold:SetText(coin(r.gph)..'/hr');b.icon:SetTexture(r.item and SF.item(r.item).icon or 134400);b:Show()
  end
  for i=#ranked+1,#rows do rows[i]:Hide() end
- if #ranked==0 and not SF.active() and not SF.scanStatus then status:SetText('No farms yet. Start tracking for 15+ min.') end
+ empty:SetShown(#ranked==0);emptyHint:SetShown(#ranked==0);footer:SetText(#ranked..' recorded farms  |  Click to navigate');syncThumb()
 end
-local grip=CreateFrame('Button',nil,f);grip:SetSize(18,18);grip:SetPoint('BOTTOMRIGHT',-3,3);grip:SetNormalTexture('Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up')
+local grip=CreateFrame('Button',nil,f);grip:SetSize(18,18);grip:SetPoint('BOTTOMRIGHT',-3,3);local handle=font(grip,13,P.muted);handle:SetPoint('CENTER');handle:SetText('///')
 grip:SetScript('OnMouseDown',function() f:StartSizing('BOTTOMRIGHT') end);grip:SetScript('OnMouseUp',function() f:StopMovingOrSizing();save() end)
 f:SetScript('OnSizeChanged',function() SF.refresh() end)
 f:SetScript('OnShow',function() if SF.db then SF.db.shown=true;SF.refresh() end end)
@@ -90,6 +144,6 @@ SLASH_SMARTFARM1='/sf';SlashCmdList.SMARTFARM=function() f:Show() end
 local login=CreateFrame('Frame');login:RegisterEvent('PLAYER_LOGIN');login:SetScript('OnEvent',function()
  if not SF.init() then return end
  local p=SF.db.position
- if p then f:ClearAllPoints();f:SetPoint('CENTER',UIParent,'CENTER',p.x,p.y);f:SetSize(math.max(260,p.w),math.max(200,p.h)) end
+ if p then f:ClearAllPoints();f:SetPoint('CENTER',UIParent,'CENTER',p.x,p.y);f:SetSize(math.max(300,p.w),math.max(240,p.h)) end
  SF.refresh();if SF.db.shown==false then f:Hide() else f:Show() end
 end)

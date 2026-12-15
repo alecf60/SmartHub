@@ -1,0 +1,13 @@
+name: SmartFarm solid UI validation
+on:
+  push:
+    branches: [smartfarm-solid-ui]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get install -y lua5.1
+      - run: find source/SmartFarm -name '*.lua' -exec luac5.1 -p {} \;
+      - run: lua5.1 source/SmartFarm/test_ledger.lua
+      - run: '! grep -E "BasicFrameTemplateWithInset|UIPanelButtonTemplate|UIPanelScrollFrameTemplate|UI-QuestTitleHighlight" source/SmartFarm/SmartFarm.lua'
