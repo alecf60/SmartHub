@@ -39,9 +39,10 @@ local function tooltip(self)
  GameTooltip:AddLine(r.farm.zone..' | '..r.mob,1,1,1,true)
  GameTooltip:AddLine(string.format('%d sessions | %.2f hours',r.farm.sessions,r.farm.seconds/3600))
  GameTooltip:AddLine(string.format('%d observed kills | %.0f/hr',r.farm.kills,r.kph))
+ if r.farm.partial then GameTooltip:AddLine('Some event data unavailable; totals may be incomplete.',1,.5,.2,true) end
  GameTooltip:AddLine('Looted coin: '..coin(r.farm.coin))
  GameTooltip:AddLine('Estimated value/hr: '..coin(r.gph),1,.82,.3)
- for _,l in ipairs(r.loot) do GameTooltip:AddLine(l.quantity..' x '..l.name..' | '..coin(l.value)..' ('..l.source..')',.8,.8,.8,true) end
+ for _,l in ipairs(r.loot) do GameTooltip:AddLine(l.quantity..' x '..l.name..' | '..coin(l.value)..' ('..l.source..')'..(r.farm.kills>0 and string.format(' | %.2f units/100 kills',100*l.quantity/r.farm.kills) or ''),.8,.8,.8,true) end
  GameTooltip:AddLine('Left click: navigate | Right click: delete',.5,1,.5);GameTooltip:Show()
 end
 StaticPopupDialogs.SMARTFARM_DELETE={text='Delete this recorded farm permanently?',button1=YES,button2=NO,OnAccept=function(_,id)
@@ -83,6 +84,7 @@ grip:SetScript('OnMouseDown',function() f:StartSizing('BOTTOMRIGHT') end);grip:S
 f:SetScript('OnSizeChanged',function() SF.refresh() end)
 f:SetScript('OnShow',function() if SF.db then SF.db.shown=true;SF.refresh() end end)
 f.CloseButton:SetScript('OnClick',function() if SF.db then SF.db.shown=false end;f:Hide() end)
+local itemEvents=CreateFrame('Frame');itemEvents:RegisterEvent('GET_ITEM_INFO_RECEIVED');itemEvents:SetScript('OnEvent',function() SF.refresh() end)
 local tick=0;f:SetScript('OnUpdate',function(_,dt) tick=tick+dt;if tick>=1 then tick=0;if SF.db then statusText() end end end)
 SLASH_SMARTFARM1='/sf';SlashCmdList.SMARTFARM=function() f:Show() end
 local login=CreateFrame('Frame');login:RegisterEvent('PLAYER_LOGIN');login:SetScript('OnEvent',function()

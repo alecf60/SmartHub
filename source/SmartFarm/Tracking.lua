@@ -29,7 +29,8 @@ local function kill(attacker,target)
  if not SF.str(attacker) or not SF.str(target) then active.hidden=true;return end
  if attacker~=player and attacker~=pet then return end
  local id=SF.npc(target)
- if not id or active.seen[target] then return end
+ if not id then active.hidden=true;return end
+ if active.seen[target] then return end
  active.seen[target]=true;active.kills=active.kills+1;id=tostring(id)
  local v=active.mobs[id] or {count=0,name=recordName(target,id)}
  v.count=v.count+1;active.mobs[id]=v
@@ -55,7 +56,8 @@ local function parse(fmt,msg)
  return values[1],tonumber(values[2]) or 1
 end
 local function loot(msg)
- if not active or not SF.str(msg) then return end
+ if not active then return end
+ if not SF.str(msg) then active.lootUnparsed=true;return end
  local link,qty=parse(LOOT_ITEM_SELF_MULTIPLE,msg)
  if not link then link,qty=parse(LOOT_ITEM_SELF,msg) end
  if not link then return end
@@ -63,7 +65,8 @@ local function loot(msg)
  active.items[id]=(active.items[id] or 0)+qty
 end
 local function money(msg)
- if not active or not SF.str(msg) then return end
+ if not active then return end
+ if not SF.str(msg) then active.moneyUnparsed=true;return end
  local value=parse(YOU_LOOT_MONEY,msg)
  if not value then value=parse(LOOT_MONEY_SPLIT,msg) end
  if not value then return end
@@ -94,6 +97,7 @@ function SF.toggle()
   end
   update();return
  end
+ if SF.scanning and SF.scanning() then report('Finish the auction scan first.');return end
  if not SF.db or group() then report('Solo open-world tracking only.');return end
  local map,x,y,zone=location();if not map then report('Current map coordinates unavailable.');return end
  local info=SF.safe(IsInInstance);if info then report('Open-world tracking only.');return end

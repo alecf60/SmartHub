@@ -14,3 +14,5 @@ assert(math.abs(a.gph-(20000+40*950)*3600/2700)<.001)
 assert(b.gph>a.gph)
 s.x=.5;assert(SF.finish(s,900,db) and #db.farms==2)
 print('15-minute cutoff, farm merge, start coordinates, repricing passed')
+
+assert(SF.item(5).bind==0 and SF.item(5).quality==1)

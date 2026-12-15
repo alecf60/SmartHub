@@ -7,8 +7,8 @@ local function readable(v)
 end
 function SF.safe(fn,...)
  if type(fn)~='function' then return end
- local ok,a,b,c,d,e,g,h,i,j,k,l,m,n=pcall(fn,...)
- if ok then return a,b,c,d,e,g,h,i,j,k,l,m,n end
+ local ok,a,b,c,d,e,g,h,i,j,k,l,m,n,o=pcall(fn,...)
+ if ok then return a,b,c,d,e,g,h,i,j,k,l,m,n,o end
 end
 function SF.num(v) return readable(v) and type(v)=='number' and v==v and v>=0 and v<math.huge end
 function SF.str(v) return readable(v) and type(v)=='string' end
@@ -35,7 +35,7 @@ end
 function SF.item(id)
  local fn=C_Item and C_Item.GetItemInfo or GetItemInfo
  local name,link,quality,ilvl,req,typ,sub,stack,equip,icon,vendor,cls,subcls,bind=SF.safe(fn,id)
- return {name=SF.str(name) and name or nil,icon=SF.num(icon) and icon or nil,vendor=SF.num(vendor) and vendor or nil,bind=SF.num(bind) and bind or nil,class=SF.num(cls) and cls or nil}
+ return {quality=SF.num(quality) and quality or nil,name=SF.str(name) and name or nil,icon=SF.num(icon) and icon or nil,vendor=SF.num(vendor) and vendor or nil,bind=SF.num(bind) and bind or nil,class=SF.num(cls) and cls or nil}
 end
 function SF.value(id,q,market)
  local info=SF.item(id);local vendor=info.vendor or 0
@@ -60,6 +60,7 @@ function SF.finish(session,elapsed,db)
  end
  farm.seconds=farm.seconds+elapsed;farm.sessions=farm.sessions+1;farm.kills=farm.kills+session.kills;farm.coin=farm.coin+session.coin
  farm.unknownKills=farm.unknownKills+(session.unknownKills or 0)
+ farm.partial=farm.partial or session.hidden or session.moneyUnparsed or session.lootUnparsed or false
  for id,q in pairs(session.items) do farm.items[id]=(farm.items[id] or 0)+q end
  for id,v in pairs(session.mobs) do local m=farm.mobs[id] or {count=0,name=v.name};m.count=m.count+v.count;m.name=v.name or m.name;farm.mobs[id]=m end
  return farm

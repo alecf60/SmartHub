@@ -9,6 +9,7 @@ end
 function SF.scanning() return scan~=nil end
 function SF.startScan()
  if scan then fail('Scan cancelled; previous prices retained.');return end
+ if not SF.db then return end
  if not open or not A then SF.scanStatus='Open your auction house first.';refresh();return end
  if SF.active() then SF.scanStatus='Stop farming before scanning.';refresh();return end
  if not A.SendBrowseQuery or not A.GetBrowseResults or not A.HasFullBrowseResults or not A.RequestMoreBrowseResults then fail('Auction browse API unavailable.');return end
