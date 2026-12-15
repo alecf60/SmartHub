@@ -1,24 +1,12 @@
 {
-  "version": "1.2.2",
-  "base_version": "1.2.1",
+  "version": "1.3.0",
+  "base_version": "1.2.2",
   "patches": [
     {
       "file": "SmartHub.py",
-      "before": "d594f7d2980bc24833dfcc85dff9d687aa7a1696b4cb8eb3f6f781c4d6b42bce",
-      "after": "adc822464aadb3083cd59d6659a49a22fd35010eb8f0d96b37b363d2694bcc0e",
+      "before": "adc822464aadb3083cd59d6659a49a22fd35010eb8f0d96b37b363d2694bcc0e",
+      "after": "6d04f63d4f6434895a20f6705620b4e72880a431f9552a4bf73e670e1b87e1bd",
       "path": "launcher/SmartHub.py"
-    },
-    {
-      "file": "farm_universe.py",
-      "before": "6ab56fd8738d33c3337b5cedcc56e00ab9a81c7d8bf71e101e39d820c816fc45",
-      "after": "ff19f768fffb67c8dd5af4463093e2a905f650a3c45e15fa7e7178a30d2d63c0",
-      "path": "launcher/farm_universe.py"
-    },
-    {
-      "file": "farm_service.py",
-      "before": "e9351dcaea0a915a4c98a73d4d238e9455fc5de636b1a4f904c30217ce4d997e",
-      "after": "4d51467be0206e2c11b5a785eb4f50f8e4466e434221d469b3c22e446621a655",
-      "path": "launcher/farm_service.py"
     }
   ]
 }

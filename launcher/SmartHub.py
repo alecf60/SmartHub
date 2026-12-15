@@ -4,8 +4,7 @@ import tkinter as tk
 from tkinter import ttk, filedialog, messagebox, simpledialog
 import reporting
 import hub_update
-import farm_service
-HUB_VERSION="1.2.2"
+HUB_VERSION="1.3.0"
 ROOT=Path(os.environ.get('LOCALAPPDATA',str(Path.home())))/'SmartHub'
 ROOT.mkdir(parents=True,exist_ok=True)
 logging.basicConfig(filename=ROOT/'hub.log',level=logging.INFO,format='%(asctime)s %(levelname)s %(message)s')
@@ -42,8 +41,7 @@ def unpack(data,dest,name):
                 with z.open(f) as src,target.open('wb') as out: shutil.copyfileobj(src,out)
     if not (dest/name/(name+'.toc')).is_file(): raise ValueError('Missing TOC')
 def replace(folder,name,source):
-    with farm_service.LOCK:
-        return _replace(folder,name,source)
+    return _replace(folder,name,source)
 def _replace(folder,name,source):
     import time
     if name not in NAMES or not folder.is_dir() or folder.name.lower()!='addons': raise ValueError('Invalid addon destination')
@@ -52,7 +50,6 @@ def _replace(folder,name,source):
     backups=ROOT/'backups'/name; backups.mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='.smarthub-',dir=folder.parent) as tmp:
         stage=Path(tmp)/'new'; old=Path(tmp)/'old'; shutil.copytree(source,stage)
-        if name=='SmartFarm': farm_service.preserve(ROOT,target,stage)
         if target.exists():
             backup=backups/str(time.time_ns()); shutil.copytree(target,backup)
             target.rename(old)
@@ -139,7 +136,7 @@ class App:
         except tk.TclError: pass
         self.root.title('SmartHub '+HUB_VERSION); self.root.geometry('1120x730'); self.root.minsize(900,620)
         self.window_save_job=None; self.restore_window()
-        self.q=queue.Queue(); self.farm=farm_service.Service(ROOT,lambda msg:self.q.put(("farm",msg))); self.reporting_busy=False; self.busy=False; self.tray=None; self.closing=False
+        self.q=queue.Queue(); self.reporting_busy=False; self.busy=False; self.tray=None; self.closing=False
         self.path=tk.StringVar(value=self.cfg.get('path',DEFAULT)); self.auto=tk.BooleanVar(value=self.cfg.get('auto',True)); self.start=tk.BooleanVar(value=self.cfg.get('startup',False))
         self.bg='#0c1412'; self.panel='#17241f'; self.fg='#f0f3eb'; self.green='#a4e95b'; self.gold='#e2cb89'; self.root.configure(bg=self.bg)
         style=ttk.Style(); style.theme_use('clam')
@@ -322,13 +319,6 @@ class App:
                 if page in ('Dashboard','My Addons','Updates','Backups'): self.bind_addon_menu(row,n)
         if page in ('Dashboard','Settings'): self.settings_card()
         if page=='Settings':
-            f=self.card('SmartFarm market data')
-            self.farm_label=self.label(f,self.farm.status,11); self.farm_label.pack(anchor='w',padx=16,pady=8)
-            self.label(f,'US PvP Alliance | Blizzard house 110 | hourly refresh',10).pack(anchor='w',padx=16,pady=3)
-            self.button(f,'Connect Blizzard',self.configure_farm,True).pack(anchor='w',padx=16,pady=4)
-            self.button(f,'Character & professions',self.farm_profile).pack(anchor='w',padx=16,pady=4)
-            self.button(f,'Refresh market now',lambda:self.refresh_farm(True)).pack(anchor='w',padx=16,pady=4)
-            self.button(f,'Disconnect Blizzard',self.disconnect_farm).pack(anchor='w',padx=16,pady=4)
             h=self.card('SmartHub '+HUB_VERSION); self.button(h,'Check for launcher update',lambda:self.run(None)).pack(anchor='w',padx=16,pady=8)
             f=self.card('WoW AddOns folder'); ttk.Entry(f,textvariable=self.path).pack(fill='x',padx=16,pady=8); self.button(f,'Browse',self.browse).pack(anchor='w',padx=16,pady=8); self.button(f,'Save path',lambda:(self.persist(),self.refresh())).pack(anchor='w',padx=16,pady=8)
         if page=='Logs':
@@ -345,7 +335,7 @@ class App:
         try: menu.tk_popup(event.x_root,event.y_root)
         finally: menu.grab_release()
     def uninstall(self,name):
-        if self.busy or (name=='SmartFarm' and self.farm.busy) or name not in managed_names(self.cfg): return
+        if self.busy or name not in managed_names(self.cfg): return
         self.busy=True
         try:
             if not messagebox.askyesno('Uninstall '+name,'Close WoW before continuing.\n\nPermanently remove '+name+' from SmartHub, its addon folder and all its version backups? Other addons will not be changed.',parent=self.root): return
@@ -372,34 +362,6 @@ class App:
         except Exception as e:
             logging.exception('Uninstall'); messagebox.showerror('Uninstall',str(e),parent=self.root)
         finally: self.busy=False
-    def configure_farm(self):
-        # Credentials are written only into the Windows vault, never settings.json.
-        old=None
-        try: old=farm_service.credentials()
-        except Exception: pass
-        client=simpledialog.askstring('SmartFarm','Blizzard Client ID',initialvalue=old[0] if old else '',parent=self.root)
-        if not client or not client.strip(): return
-        secret=simpledialog.askstring('SmartFarm','Blizzard Client Secret (stored in Windows Credential Manager)',show='*',parent=self.root)
-        if not secret: return
-        try: farm_service.store(client.strip(),secret.strip())
-        except Exception:
-            messagebox.showerror('SmartFarm','Could not save credentials securely in Windows Credential Manager. No plaintext credentials saved.',parent=self.root); return
-        self.cfg.setdefault('farm_level',60); self.cfg.setdefault('farm_skills',['Skinning']); self.persist()
-        self.farm.reset(); self.refresh_farm(True)
-    def farm_profile(self):
-        level=simpledialog.askinteger('SmartFarm','Character level',initialvalue=self.cfg.get('farm_level',60),minvalue=1,maxvalue=60,parent=self.root)
-        if level is None: return
-        skills=simpledialog.askstring('SmartFarm','Gathering professions (comma separated)',initialvalue=', '.join(self.cfg.get('farm_skills',['Skinning'])),parent=self.root)
-        if skills is None: return
-        self.cfg['farm_level']=level; self.cfg['farm_skills']=[x.strip().title() for x in skills.split(',') if x.strip()]; self.persist(); self.farm.reset(); self.refresh_farm(True)
-    def disconnect_farm(self):
-        if not messagebox.askyesno('SmartFarm','Remove saved Blizzard credentials and stop market refreshes?',parent=self.root): return
-        try: farm_service.forget(); self.farm.reset(); self.farm.status='Not configured'; self.show_page(self.page)
-        except Exception: messagebox.showerror('SmartFarm','Could not remove credentials from Windows Credential Manager.',parent=self.root)
-    def refresh_farm(self,force=False):
-        if self.busy or 'SmartFarm' not in managed_names(self.cfg): return
-        self.farm.refresh(Path(self.path.get())/'SmartFarm',self.cfg.get('farm_level',60),self.cfg.get('farm_skills',['Skinning']),force)
-        if self.page=='Settings' and hasattr(self,'farm_label') and self.farm_label.winfo_exists(): self.farm_label.config(text=self.farm.status)
     def configure_reporting(self):
         secret=simpledialog.askstring('Private reporting','Paste your GitHub token (stored in Windows Credential Manager):',show='*',parent=self.root)
         if not secret: return
@@ -477,7 +439,6 @@ class App:
             finally: self.reporting_busy=False
         threading.Thread(target=work,daemon=True).start()
     def tick(self):
-        self.refresh_farm()
         self.report_pending()
         if self.auto.get(): self.run(None)
         self.root.after(60000,self.tick)
@@ -492,11 +453,9 @@ class App:
                 stamp=datetime.now().strftime('%b %d, %I:%M %p'); self.cfg['last_checked']=stamp
                 for n in NAMES:
                     if n+': Updated to ' in msg: self.cfg.setdefault('updated',{})[n]='Updated '+stamp
-                self.persist(); self.busy=False; self.status.config(text=msg); self.refresh(); self.refresh_farm()
+                self.persist(); self.busy=False; self.status.config(text=msg); self.refresh()
                 if self.checked is not None: self.checked.config(text='Last checked: '+stamp)
                 for n,l in self.details.items(): l.config(text=self.cfg.get('updated',{}).get(n,'Update time not recorded'))
-            elif kind=='farm':
-                if self.page=='Settings' and hasattr(self,'farm_label') and self.farm_label.winfo_exists(): self.farm_label.config(text=msg)
             elif kind=='icons':
                 self.images.clear(); self.show_page(self.page)
             elif kind=='hub_update':
