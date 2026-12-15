@@ -16,3 +16,31 @@ s.x=.5;assert(SF.finish(s,900,db) and #db.farms==2)
 print('15-minute cutoff, farm merge, start coordinates, repricing passed')
 
 assert(SF.item(5).bind==0 and SF.item(5).quality==1)
+
+local now,map,grouped,inst=0,1,false,false
+local scripts={}
+CreateFrame=function() return {SetScript=function(_,k,fn) scripts[k]=fn end,RegisterEvent=function() end} end
+GetTime=function() return now end
+IsInGroup=function() return grouped end
+IsInRaid=function() return false end
+IsInInstance=function() return inst end
+UnitGUID=function(unit) if unit=='player' then return 'Player-1' end end
+UnitName=function() return 'Mob' end
+C_Map={GetBestMapForUnit=function() return map end,GetPlayerMapPosition=function() return {x=.2,y=.3} end,GetMapInfo=function(m) return {name='Zone '..m,mapType=3} end}
+SF.db={farms={},nextID=1}
+assert(loadfile('source/SmartFarm/Tracking.lua'))('SmartFarm',SF)
+SF.toggle()
+local event=scripts.OnEvent
+local function kill(n) event(nil,'PARTY_KILL','Player-1','Creature-0-1-2-3-12-'..n) end
+now=1000;kill(1)
+map=nil;event(nil,'ZONE_CHANGED_NEW_AREA');assert(not SF.active().paused)
+map=2;event(nil,'ZONE_CHANGED_NEW_AREA');assert(not SF.active().paused and SF.elapsed()==1000)
+now=2000;kill(2);assert(SF.active().kills==2)
+map=1;event(nil,'ZONE_CHANGED_NEW_AREA');assert(not SF.active().paused)
+now=2100;kill(3);grouped=true;event(nil,'GROUP_ROSTER_UPDATE');assert(SF.elapsed()==2100)
+now=3000;SF.toggle();assert(#SF.db.farms==1 and SF.db.farms[1].seconds==2100 and SF.db.farms[1].kills==3)
+grouped=false;SF.toggle();now=3200;kill(4);event(nil,'PLAYER_LOGOUT');assert(SF.db.draft.elapsed==200)
+assert(loadfile('source/SmartFarm/Tracking.lua'))('SmartFarm',SF)
+now=4000;SF.restoreDraft();now=4100;kill(5);SF.toggle()
+assert(SF.db.farms[1].seconds==2400 and SF.db.farms[1].kills==5 and SF.db.draft==nil)
+print('Transient map, unrestricted zone crossing, group pause, resume, logout restore and partial save passed')

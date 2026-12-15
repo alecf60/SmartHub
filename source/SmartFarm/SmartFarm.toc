@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: SmartFarm
 ## Notes: Personal farming ledger and live auction prices
-## Version: 3.0.1
+## Version: 3.0.2
 ## SavedVariables: SmartFarmDB, SmartFarmSaleDB
 Core.lua
 Tracking.lua

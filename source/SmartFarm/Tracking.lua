@@ -11,6 +11,43 @@ local function location()
  return map,p.x,p.y,info and info.name or ('Map '..map)
 end
 local function group() return SF.safe(IsInGroup) or SF.safe(IsInRaid) end
+local function checkpoint()
+ if not active or not SF.db then return end
+ active.elapsed=active.elapsed or 0
+ SF.db.draft=active
+end
+function SF.elapsed()
+ if not active then return 0 end
+ return (active.elapsed or 0)+(active.runningSince and math.max(0,GetTime()-active.runningSince) or 0)
+end
+local function context()
+ if group() then return 'in a group' end
+ if SF.safe(IsInInstance) then return 'inside an instance' end
+end
+local function reconcile()
+ if not active then return end
+ local reason=context()
+ if reason then
+  if active.runningSince then
+   active.elapsed=SF.elapsed();active.runningSince=nil;active.interrupted=true
+   report('Paused ('..reason..'). Recorded data retained.')
+  end
+  active.paused=reason
+ else
+  if not active.runningSince then
+   active.runningSince=GetTime()
+   if active.paused then report('Tracking resumed.') end
+  end
+  active.paused=nil
+ end
+ checkpoint()
+end
+function SF.restoreDraft()
+ if active or not SF.db or type(SF.db.draft)~='table' then return end
+ active=SF.db.draft;active.runningSince=nil;active.seen=active.seen or {};active.names=active.names or {}
+ active.interrupted=true;active.paused='previous session'
+ reconcile();report('Previous recording restored. Stop Tracking to save it.')
+end
 local function recordName(guid,id)
  for _,unit in ipairs({'target','mouseover','focus','pettarget'}) do
   local g=SF.safe(UnitGUID,unit)
@@ -87,10 +124,10 @@ end
 function SF.active() return active end
 function SF.toggle()
  if active then
-  local a=active;active=nil
-  local elapsed=GetTime()-a.start
-  if elapsed<900 then report('Discarded: session under 15 minutes.')
-  elseif a.invalid then report('Discarded: left the starting zone or joined a group.')
+  reconcile()
+  local elapsed=SF.elapsed()
+  local a=active;active=nil;SF.db.draft=nil
+  if elapsed<900 and not a.interrupted then report('Discarded: session under 15 minutes.')
   else
    local farm=SF.finish(a,elapsed,SF.db)
    if farm then report('Farm saved. '..a.kills..' observed kills in '..math.floor(elapsed/60)..' min.'..(a.hidden and ' Some kill events were hidden.' or '')..(a.moneyUnparsed and ' Some coin messages unreadable.' or '')) else report('No recorded farming activity; discarded.') end
@@ -101,18 +138,26 @@ function SF.toggle()
  if not SF.db or group() then report('Solo open-world tracking only.');return end
  local map,x,y,zone=location();if not map then report('Current map coordinates unavailable.');return end
  local info=SF.safe(IsInInstance);if info then report('Open-world tracking only.');return end
- active={map=map,x=x,y=y,zone=zone,start=GetTime(),kills=0,coin=0,items={},mobs={},seen={},names={}}
+ active={map=map,x=x,y=y,zone=zone,start=GetTime(),elapsed=0,runningSince=GetTime(),kills=0,coin=0,items={},mobs={},seen={},names={}};checkpoint()
  cacheTarget('target');report('Tracking started. Stop after at least 15 minutes.');update()
 end
 f:SetScript('OnEvent',function(_,event,...)
  if not active then return end
+ if event=='PLAYER_LOGOUT' then
+  active.elapsed=SF.elapsed();active.runningSince=nil;checkpoint();return
+ end
+ reconcile()
+ if active.paused then return end
  if event=='PARTY_KILL' then kill(...)
  elseif event=='CHAT_MSG_LOOT' then loot(...)
  elseif event=='CHAT_MSG_MONEY' then money(...)
  elseif event=='PLAYER_TARGET_CHANGED' then cacheTarget('target')
- elseif event=='UPDATE_MOUSEOVER_UNIT' then cacheTarget('mouseover')
- elseif event=='ZONE_CHANGED_NEW_AREA' or event=='GROUP_ROSTER_UPDATE' then
-  local map=location();if map~=active.map or group() then active.invalid=true end
- elseif event=='PLAYER_LOGOUT' then active=nil end
+ elseif event=='UPDATE_MOUSEOVER_UNIT' then cacheTarget('mouseover') end
 end)
 for _,e in ipairs({'PARTY_KILL','CHAT_MSG_LOOT','CHAT_MSG_MONEY','PLAYER_TARGET_CHANGED','UPDATE_MOUSEOVER_UNIT','ZONE_CHANGED_NEW_AREA','GROUP_ROSTER_UPDATE','PLAYER_LOGOUT'}) do pcall(f.RegisterEvent,f,e) end
+
+local tick=0
+f:SetScript('OnUpdate',function(_,dt)
+ if not active then return end
+ tick=tick+dt;if tick>=1 then tick=0;reconcile() end
+end)
