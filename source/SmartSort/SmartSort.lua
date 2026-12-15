@@ -1,4 +1,4 @@
--- SmartSort 1.2.6: deterministic inventory policy, no vendor actions.
+-- SmartSort 1.2.7: deterministic inventory policy, no vendor actions.
 local _, S = ...
 S = S or {}
 local C = C_Container
@@ -62,18 +62,32 @@ local function questTooltip(id,link,b,s)
   return found
 end
 local inventoryRequested=false
-local bankMain=(Enum and Enum.BagIndex and Enum.BagIndex.Bank) or BANK_CONTAINER or -1
-local firstBank=(Enum and Enum.BagIndex and Enum.BagIndex.BankBag_1) or (NUM_BAG_SLOTS or 4)+1
-local lastBank=(Enum and Enum.BagIndex and Enum.BagIndex.BankBag_7) or firstBank+(NUM_BANKBAGSLOTS or 7)-1
-local bankLastStatus="Bank not sorted yet"
--- Fail closed if client enum values overlap inventory or are malformed.
-local function isInventory(b) return type(b)=="number" and b%1==0 and b>=0 and b<=4 end
-local function isBank(b)
-  if type(b)~="number" or b%1~=0 or isInventory(b) then return false end
-  return (b==bankMain and bankMain==-1) or
-    (type(firstBank)=="number" and type(lastBank)=="number" and firstBank>=5 and
-      lastBank>=firstBank and lastBank-firstBank<7 and b>=firstBank and b<=lastBank)
+-- Forever has a carried reagent bag at ID 5. Never interpret it as bank storage.
+-- Camelot bank tabs are provided by C_Bank, not legacy Classic enum ranges.
+local bankMain=-1
+local bankIDs,bankSet={},{}
+local function carried(b) return type(b)=="number" and b%1==0 and b>=0 and b<=5 end
+local function buildBankIDs(api,bankType)
+  local ids,set={},{}
+  if not api or type(api.FetchPurchasedBankTabIDs)~="function" or bankType==nil then return ids,set end
+  local ok,tabs=pcall(api.FetchPurchasedBankTabIDs,bankType)
+  if not ok or type(tabs)~="table" then return ids,set end
+  for _,b in ipairs(tabs) do
+    -- Reject the entire layout if any advertised bank ID is carried or ambiguous.
+    if type(b)~="number" or b%1~=0 or carried(b) or b< -1 then return {},{} end
+    if not set[b] then ids[#ids+1]=b;set[b]=true end
+  end
+  return ids,set
 end
+S.BuildBankIDs=buildBankIDs
+local function refreshBankIDs()
+  bankIDs,bankSet=buildBankIDs(C_Bank,Enum and Enum.BankType and Enum.BankType.Character)
+  bankMain=bankIDs[1] or -1
+end
+local bankLastStatus="Bank not sorted yet"
+-- Reagent bags remain outside general sorting; they are NEVER bank slots.
+local function isInventory(b) return carried(b) and b<=4 end
+local function isBank(b) return bankOpen and not carried(b) and bankSet[b]==true end
 local function inScope(b)
   if scope=="bank" then return isBank(b) end
   return scope=="inventory" and isInventory(b)
@@ -90,8 +104,7 @@ local function timer(t, f) C_Timer.After(t, f) end
 local function allDirty()
   if scope=="bank" then
     if not bankOpen then return end
-    if isBank(bankMain) then dirty[bankMain]=true end
-    for b=firstBank,lastBank do if isBank(b) then dirty[b]=true end end
+    for _,b in ipairs(bankIDs) do if isBank(b) then dirty[b]=true end end
   else for b=0,4 do dirty[b]=true end end
 end
 local function cursor() return GetCursorInfo() ~= nil end
@@ -277,8 +290,7 @@ local function order()
     end
   end
   if scope=="bank" then
-    if isBank(bankMain) and not seen[bankMain] then bags[#bags+1]=bankMain end
-    for b=firstBank,lastBank do if isBank(b) and not seen[b] then bags[#bags+1]=b end end
+    for _,b in ipairs(bankIDs) do if isBank(b) and not seen[b] then bags[#bags+1]=b;seen[b]=true end end
   else for b=0,4 do if not seen[b] then bags[#bags+1]=b end end end
   local rb=profile and profile.reverseBags
   local rs=profile and profile.reverseSlots
@@ -439,7 +451,7 @@ local function move(p,q,merge)
   if not sameScope(p.b,q.b) then
     suspend("Blocked a cross-container sort; no items moved."); return false
   end
-  if blocked() or (scope=="bank" and not bankOpen) then return false end
+  if blocked() or (scope=="bank" and not bankOpen) or (scope=="inventory" and bankOpen) then return false end
   local a,b=slot(p.b,p.s),slot(q.b,q.s)
   if not sameScope(a.b,b.b) then
     suspend("Blocked an invalid container snapshot; no items moved."); return false
@@ -488,6 +500,8 @@ end
 pump=function()
   if halted or not requested then return end
   if scope=="bank" and not bankOpen then requested=false; pending=nil; plan=nil; return end
+  -- Never run inventory moves during a bank visit, including queued callbacks.
+  if bankOpen and scope=="inventory" then requested=false;pending=nil;plan=nil;inventoryRequested=true;return end
   if blocked() then last="Waiting for combat, cursor or interaction"; return end
   if not pending and bankOpen and now()<externalSettleUntil then
     schedule(externalSettleUntil-now()); return
@@ -547,7 +561,7 @@ pump=function()
     requested=false; plan=nil; last="No general bag slots"
     if scope=="bank" then
       bankLastStatus="No eligible bank slots detected"; say(bankLastStatus.." (/ss bankstatus)")
-      scope="inventory"; if inventoryRequested then inventoryRequested=false; S.Request(true,false,"inventory") end
+      -- No inventory work until bank close.
     elseif bankOpen and bankRequested then
       bankRequested=false; S.Request(true,false,"bank")
     end
@@ -567,9 +581,7 @@ pump=function()
       bankRequested=false; scope="bank"; allDirty(); requested=true; schedule(0)
     elseif scope=="bank" then
       bankLastStatus=last
-      scope="inventory"
-      if inventoryRequested then inventoryRequested=false; requested=true; schedule(0)
-      else for b=0,4 do if dirty[b] and db.auto then requested=true; schedule(0); break end end end
+      -- Keep bank scope until the bank closes. Inventory work is deferred.
     end
     return
   end
@@ -583,10 +595,10 @@ function S.Request(full,manual,target)
   if halted then return end
   if target=="bank" then
     if not bankOpen then if manual then say("Open your bank first.") end; return end
-    -- Finish the current inventory transaction and sort before switching containers.
-    if scope~="bank" and (pending or requested) then bankRequested=true; return end
-    if scope~="bank" then scope="bank"; plan=nil; full=true; bankRequested=false end
-  elseif target=="inventory" and scope=="bank" then
+    if scope~="bank" then scope="bank"; pending=nil;plan=nil; full=true; bankRequested=false end
+    if #bankIDs==0 then refreshBankIDs();full=true end
+    if #bankIDs==0 then bankLastStatus="Bank tab IDs unavailable; sorting skipped";return end
+  elseif target=="inventory" and bankOpen then
     for b=0,4 do dirty[b]=true end
     inventoryRequested=true
     return
@@ -654,8 +666,7 @@ local function login()
     elseif msg=="bankstatus" then
       say(bankLastStatus.."; open="..tostring(bankOpen).."; active="..scope.."; queued="..tostring(bankRequested))
       if bankOpen then
-        for b=bankMain,bankMain do local n=num(b) or 0; print("Bank main "..b..": "..n.." slots") end
-        for b=firstBank,lastBank do local n=num(b) or 0; if n>0 then local _,family=free(b); print("Bank bag "..b..": "..n.." slots; family="..tostring(family)) end end
+        for _,b in ipairs(bankIDs) do local n=num(b) or 0; print("Confirmed bank tab "..b..": "..n.." slots") end
       end
     elseif msg=="reversebank" then db.bankReverse=not db.bankReverse; S.Request(true,true,"bank")
     elseif msg=="reverse" then S.Reverse()
@@ -702,7 +713,10 @@ frame:SetScript("OnEvent",function(_,event,arg,success)
     externalSettleUntil=now()+.25
   end
   if event=="BANKFRAME_OPENED" then
-    bankOpen=true; externalSettleUntil=now()+.25; timer(0,attach); timer(.3,attach)
+    bankOpen=true; externalSettleUntil=now()+.25
+    inventoryRequested=inventoryRequested or requested or pending~=nil
+    requested=false;pending=nil;plan=nil;index={};dirty={};scope="bank";refreshBankIDs()
+    timer(0,attach); timer(.3,attach)
     if db.auto then
       -- Bank slots can arrive after the open event; allow the UI and server data to settle.
       timer(.25,function() if bankOpen and db.auto then S.Request(true,false,"bank") end end)
@@ -710,9 +724,9 @@ frame:SetScript("OnEvent",function(_,event,arg,success)
     end
   elseif event=="BANKFRAME_CLOSED" then
     bankOpen=false; bankRequested=false; externalSettleUntil=0
-    for b in pairs(index) do if isBank(b) then index[b]=nil; dirty[b]=nil end end
-    for b in pairs(dirty) do if isBank(b) then dirty[b]=nil end end
-    if scope=="bank" then scope="inventory"; pending=nil; plan=nil; requested=false; if db.auto or inventoryRequested then inventoryRequested=false; S.Request(true,false,"inventory") end end
+    bankIDs={};bankSet={};index={};dirty={};scope="inventory";pending=nil;plan=nil;requested=false
+    local resume=db.auto or inventoryRequested;inventoryRequested=false
+    if resume then S.Request(true,false,"inventory") end
   elseif event=="PLAYERBANKSLOTS_CHANGED" or event=="PLAYERBANKBAGSLOTS_CHANGED" then
     if bankOpen and db.auto then
       if event=="PLAYERBANKSLOTS_CHANGED" then if isBank(bankMain) then dirty[bankMain]=true end; S.Request(false,false,"bank")

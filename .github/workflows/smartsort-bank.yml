@@ -1,0 +1,12 @@
+name: SmartSort bank isolation
+on:
+  push:
+    branches: [smartsort-bank-isolation]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get install -y lua5.1
+      - run: luac5.1 -p source/SmartSort/SmartSort.lua
+      - run: lua5.1 source/SmartSort/test_bank.lua
