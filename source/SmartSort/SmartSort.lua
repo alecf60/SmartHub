@@ -74,7 +74,7 @@ local function buildBankIDs(api,bankType)
   if not ok or type(tabs)~="table" then return ids,set end
   for _,b in ipairs(tabs) do
     -- Reject the entire layout if any advertised bank ID is carried or ambiguous.
-    if type(b)~="number" or b%1~=0 or carried(b) or b< -1 then return {},{} end
+    if type(b)~="number" or b%1~=0 or carried(b) or b<0 then return {},{} end
     if not set[b] then ids[#ids+1]=b;set[b]=true end
   end
   return ids,set
@@ -87,7 +87,7 @@ end
 local bankLastStatus="Bank not sorted yet"
 -- Reagent bags remain outside general sorting; they are NEVER bank slots.
 local function isInventory(b) return carried(b) and b<=4 end
-local function isBank(b) return bankOpen and not carried(b) and bankSet[b]==true end
+local function isBank(b) return bankOpen and type(b)=="number" and b>=0 and not carried(b) and bankSet[b]==true end
 local function inScope(b)
   if scope=="bank" then return isBank(b) end
   return scope=="inventory" and isInventory(b)
