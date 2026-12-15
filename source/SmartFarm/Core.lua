@@ -1,0 +1,83 @@
+-- SmartFarm 3: local measurements only; no external drop tables.
+local _, SF = ...
+SF=SF or {}
+SmartFarmCore=SF
+local function readable(v)
+ return not (issecretvalue and issecretvalue(v)) and (not canaccessvalue or canaccessvalue(v))
+end
+function SF.safe(fn,...)
+ if type(fn)~='function' then return end
+ local ok,a,b,c,d,e,g,h,i,j,k,l,m,n=pcall(fn,...)
+ if ok then return a,b,c,d,e,g,h,i,j,k,l,m,n end
+end
+function SF.num(v) return readable(v) and type(v)=='number' and v==v and v>=0 and v<math.huge end
+function SF.str(v) return readable(v) and type(v)=='string' end
+function SF.npc(g) if SF.str(g) then return tonumber(g:match('^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-')) end end
+function SF.init()
+ SmartFarmDB=type(SmartFarmDB)=='table' and SmartFarmDB or {}
+ local d=SmartFarmDB;d.characters=d.characters or {};d.markets=d.markets or {}
+ local key=SF.safe(UnitGUID,'player');if not SF.str(key) then return end
+ d.characters[key]=d.characters[key] or {farms={},nextID=1}
+ SF.db=d.characters[key];SF.db.farms=SF.db.farms or {};SF.db.nextID=SF.db.nextID or 1
+ return SF.db
+end
+function SF.house()
+ -- Separate neutral from faction market. Character GUID isolates realm.
+ local z=SF.safe(C_Map and C_Map.GetBestMapForUnit,'player')
+ if z==1434 or z==1446 or z==1452 then return 'neutral' end
+ return 'faction'
+end
+function SF.market()
+ if not SF.db then return {prices={}} end
+ SF.db.market=SF.db.market or {prices={}}
+ return SF.db.market
+end
+function SF.item(id)
+ local fn=C_Item and C_Item.GetItemInfo or GetItemInfo
+ local name,link,quality,ilvl,req,typ,sub,stack,equip,icon,vendor,cls,subcls,bind=SF.safe(fn,id)
+ return {name=SF.str(name) and name or nil,icon=SF.num(icon) and icon or nil,vendor=SF.num(vendor) and vendor or nil,bind=SF.num(bind) and bind or nil,class=SF.num(cls) and cls or nil}
+end
+function SF.value(id,q,market)
+ local info=SF.item(id);local vendor=info.vendor or 0
+ local row=market.prices[tostring(id)]
+ local canAH=info.bind~=nil and info.bind~=1 and info.bind~=4 and info.class~=12 and info.quality~=0
+ local cut=market.house=='neutral' and .85 or .95
+ local listed=canAH and row and SF.num(row.price) and row.price*cut or 0
+ return q*math.max(vendor,listed),listed>vendor and 'AH' or 'vendor',info
+end
+function SF.finish(session,elapsed,db)
+ if not session or elapsed<900 or session.invalid or (session.kills==0 and not next(session.items) and session.coin==0) then return nil end
+ local lead,best=nil,0
+ for id,v in pairs(session.mobs) do if v.count>best or (v.count==best and tostring(id)<tostring(lead)) then lead,best=id,v.count end end
+ local farm
+ -- Same dominant creature and nearby starting point; keep the original pin.
+ for _,v in ipairs(db.farms) do
+  if v.map==session.map and v.mobID==lead and (v.x-session.x)^2+(v.y-session.y)^2<=.025^2 then farm=v;break end
+ end
+ if not farm then
+  farm={id=db.nextID,map=session.map,x=session.x,y=session.y,zone=session.zone,mobID=lead,seconds=0,kills=0,coin=0,items={},mobs={},sessions=0,unknownKills=0}
+  db.nextID=db.nextID+1;db.farms[#db.farms+1]=farm
+ end
+ farm.seconds=farm.seconds+elapsed;farm.sessions=farm.sessions+1;farm.kills=farm.kills+session.kills;farm.coin=farm.coin+session.coin
+ farm.unknownKills=farm.unknownKills+(session.unknownKills or 0)
+ for id,q in pairs(session.items) do farm.items[id]=(farm.items[id] or 0)+q end
+ for id,v in pairs(session.mobs) do local m=farm.mobs[id] or {count=0,name=v.name};m.count=m.count+v.count;m.name=v.name or m.name;farm.mobs[id]=m end
+ return farm
+end
+function SF.rank(db,market)
+ local rows={}
+ for _,farm in ipairs(db.farms) do
+  local total=farm.coin;local loot={};local top,topValue=nil,-1
+  for id,q in pairs(farm.items) do
+   local value,source,info=SF.value(tonumber(id),q,market)
+   total=total+value
+   loot[#loot+1]={id=tonumber(id),quantity=q,value=value,source=source,name=info.name or ('Item '..id)}
+   if value>topValue or (value==topValue and tonumber(id)<(top or math.huge)) then top,topValue=tonumber(id),value end
+  end
+  table.sort(loot,function(a,b) return a.value>b.value end)
+  local mob=farm.mobID and farm.mobs[farm.mobID]
+  rows[#rows+1]={farm=farm,item=top,name=top and (SF.item(top).name or ('Item '..top)) or 'Coin farm',mob=mob and (mob.name or ('NPC '..farm.mobID)) or 'Unknown / gathering',loot=loot,gph=total*3600/math.max(1,farm.seconds),kph=farm.kills*3600/math.max(1,farm.seconds)}
+ end
+ table.sort(rows,function(a,b) if a.gph==b.gph then return a.farm.id<b.farm.id end return a.gph>b.gph end)
+ return rows
+end

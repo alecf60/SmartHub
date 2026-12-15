@@ -1,92 +1,114 @@
--- Passive local observations only. Never reads combat logs or initiates gameplay.
+local _,SF=...
 local f=CreateFrame('Frame')
-local active=nil
-local seen={}
-local function safe(fn,...)
- if type(fn)~='function' then return nil end
- local ok,a,b,c,d,e=pcall(fn,...)
- if ok then return a,b,c,d,e end
+local active
+local function report(s) print('SmartFarm: '..s) end
+local function update() if SF.refresh then SF.refresh() end end
+local function location()
+ local map=SF.safe(C_Map and C_Map.GetBestMapForUnit,'player')
+ local p=map and SF.safe(C_Map.GetPlayerMapPosition,map,'player')
+ if not p or not SF.num(p.x) or not SF.num(p.y) then return end
+ local info=SF.safe(C_Map.GetMapInfo,map)
+ return map,p.x,p.y,info and info.name or ('Map '..map)
 end
-local function store()
- if type(SmartFarmSaleDB)~='table' then return nil end
- local d=SmartFarmSaleDB
- d.observations=type(d.observations)=='table' and d.observations or {}
- return d.observations
-end
-local function npc(guid)
- if type(guid)~='string' then return nil end
- return tonumber(guid:match('^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-'))
-end
-local function report(msg) print('SmartFarm: '..msg) end
-local function map() return safe(C_Map and C_Map.GetBestMapForUnit,'player') end
-local function record(id,zone,items)
- local db=store();if not db or not id or not zone then return end
- local key=tostring(zone)..':'..tostring(id)
- local v=db[key] or {samples=0,items={},elapsed=0,intervals=0}
- db[key]=v;v.samples=v.samples+1
- for item,qty in pairs(items) do
-  local k=tostring(item);local l=v.items[k] or {hits=0,units=0};v.items[k]=l
-  l.hits=l.hits+1;l.units=l.units+qty
+local function group() return SF.safe(IsInGroup) or SF.safe(IsInRaid) end
+local function recordName(guid,id)
+ for _,unit in ipairs({'target','mouseover','focus','pettarget'}) do
+  local g=SF.safe(UnitGUID,unit)
+  if SF.str(g) and g==guid then local n=SF.safe(UnitName,unit);if SF.str(n) then return n end end
  end
+ return active.names[id]
 end
-local function onLoot()
- -- Count only one unambiguous creature source per loot window. Skip auto-loot
- -- windows with no inspectable slots, mixed sources and unknown source IDs.
- if not SmartFarmSaleDB or SmartFarmSaleDB.trackLoot==false then return end
- local count=safe(GetNumLootItems)
- if type(count)~='number' or count<1 or count>100 then return end
- local guid,items=nil,{}
- for slot=1,count do
-  local g,q,other=safe(GetLootSourceInfo,slot)
-  if type(g)~='string' or other~=nil or not npc(g) or (guid and guid~=g) then return end
-  guid=g
-  local link=safe(GetLootSlotLink,slot)
-  if type(link)=='string' then
-   local id=tonumber(link:match('item:(%d+)'))
-   if id and type(q)=='number' and q>0 then items[id]=(items[id] or 0)+q end
+local function cacheTarget(unit)
+ if not active then return end
+ local g=SF.safe(UnitGUID,unit);local id=SF.npc(g);local name=SF.safe(UnitName,unit)
+ if id and SF.str(name) then active.names[tostring(id)]=name end
+end
+local function kill(attacker,target)
+ if not active then return end
+ local player=SF.safe(UnitGUID,'player');local pet=SF.safe(UnitGUID,'pet')
+ if not SF.str(attacker) or not SF.str(target) then active.hidden=true;return end
+ if attacker~=player and attacker~=pet then return end
+ local id=SF.npc(target)
+ if not id or active.seen[target] then return end
+ active.seen[target]=true;active.kills=active.kills+1;id=tostring(id)
+ local v=active.mobs[id] or {count=0,name=recordName(target,id)}
+ v.count=v.count+1;active.mobs[id]=v
+end
+-- Capture only items actually received, not every item offered by the corpse.
+-- GlobalStrings are localized; the format parser supports positional placeholders.
+local function pattern(fmt)
+ if not SF.str(fmt) then return end
+ local out,slots={},{};local i=1;local seq=0
+ while i<=#fmt do
+  local tail=fmt:sub(i);local pos,kind,rest=tail:match('^%%(%d+)%$([sd])(.*)$')
+  local used
+  if pos then used=#tail-#rest else kind=tail:match('^%%([sd])');if kind then seq=seq+1;pos=seq;used=2 end end
+  if used then out[#out+1]=kind=='d' and '(%d+)' or '(.-)';slots[#slots+1]=tonumber(pos);i=i+used
+  else local c=fmt:sub(i,i);out[#out+1]=c:gsub('([%^%$%(%)%%%.%[%]%*%+%-%?])','%%%1');i=i+1 end
+ end
+ return '^'..table.concat(out)..'$',slots
+end
+local function parse(fmt,msg)
+ local p,slots=pattern(fmt);if not p then return end
+ local captures={msg:match(p)};if #captures==0 then return end
+ local values={};for i,v in ipairs(captures) do values[slots[i]]=v end
+ return values[1],tonumber(values[2]) or 1
+end
+local function loot(msg)
+ if not active or not SF.str(msg) then return end
+ local link,qty=parse(LOOT_ITEM_SELF_MULTIPLE,msg)
+ if not link then link,qty=parse(LOOT_ITEM_SELF,msg) end
+ if not link then return end
+ local id=link:match('item:(%d+)');if not id or not SF.num(qty) or qty<1 then return end
+ active.items[id]=(active.items[id] or 0)+qty
+end
+local function money(msg)
+ if not active or not SF.str(msg) then return end
+ local value=parse(YOU_LOOT_MONEY,msg)
+ if not value then value=parse(LOOT_MONEY_SPLIT,msg) end
+ if not value then return end
+ -- Coin icons carry denominations; English long/short forms are fallback.
+ local total=0
+ for qty,denom in value:gmatch('(%d+)%s*|T[^|]-[Mm]oney%-([Gg][Oo][Ll][Dd])[^|]*|t') do total=total+tonumber(qty)*10000 end
+ for qty in value:gmatch('(%d+)%s*|T[^|]-[Mm]oney%-[Ss]ilver[^|]*|t') do total=total+tonumber(qty)*100 end
+ for qty in value:gmatch('(%d+)%s*|T[^|]-[Mm]oney%-[Cc]opper[^|]*|t') do total=total+tonumber(qty) end
+ if total==0 then
+  local lower=value:lower()
+  local g=tonumber(lower:match('(%d+)%s*g')) or 0
+  local s=tonumber(lower:match('(%d+)%s*s')) or 0
+  local c=tonumber(lower:match('(%d+)%s*c')) or 0
+  total=g*10000+s*100+c
+ end
+ if total>0 then active.coin=active.coin+total else active.moneyUnparsed=true end
+end
+function SF.active() return active end
+function SF.toggle()
+ if active then
+  local a=active;active=nil
+  local elapsed=GetTime()-a.start
+  if elapsed<900 then report('Discarded: session under 15 minutes.')
+  elseif a.invalid then report('Discarded: left the starting zone or joined a group.')
+  else
+   local farm=SF.finish(a,elapsed,SF.db)
+   if farm then report('Farm saved. '..a.kills..' observed kills in '..math.floor(elapsed/60)..' min.'..(a.hidden and ' Some kill events were hidden.' or '')..(a.moneyUnparsed and ' Some coin messages unreadable.' or '')) else report('No recorded farming activity; discarded.') end
   end
+  update();return
  end
- local id=npc(guid);local zone=map()
- if not id or not zone or seen[guid] then return end
- -- A later skinning window can share the corpse GUID. Do not count it as a kill.
- seen[guid]=true
- local n=0;for _ in pairs(seen) do n=n+1 end
- if n>5000 then seen={};seen[guid]=true end
- record(id,zone,items)
- if active and active.zone==zone and active.npc==id then
-  active.samples=active.samples+1
-  for k,q in pairs(items) do active.items[k]=(active.items[k] or 0)+q end
- end
+ if not SF.db or group() then report('Solo open-world tracking only.');return end
+ local map,x,y,zone=location();if not map then report('Current map coordinates unavailable.');return end
+ local info=SF.safe(IsInInstance);if info then report('Open-world tracking only.');return end
+ active={map=map,x=x,y=y,zone=zone,start=GetTime(),kills=0,coin=0,items={},mobs={},seen={},names={}}
+ cacheTarget('target');report('Tracking started. Stop after at least 15 minutes.');update()
 end
-function SmartFarmObservedRate(row)
- local db=store();if not db or not row.npc_id then return nil end
- local v=db[tostring(row.map_id)..':'..tostring(row.npc_id)]
- if not v or (v.intervals or 0)<2 or (v.elapsed or 0)<600 then return nil end
- return math.min(360,(v.sessionSamples or 0)*3600/v.elapsed)
-end
-function SmartFarmObservationCommand(msg)
- local db=store();if not db then return end
- if msg=='off' then SmartFarmSaleDB.trackLoot=false;active=nil;report('Tracking disabled.')
- elseif msg=='on' then SmartFarmSaleDB.trackLoot=true;report('Passive loot tracking enabled.')
- elseif msg=='start' then
-  local id=npc(safe(UnitGUID,'target'));local zone=map()
-  if not id or not zone then report('Target the creature you intend to farm first.');return end
-  if SmartFarmSaleDB.trackLoot==false then report('Enable tracking first with /sf track on.');return end
-  active={npc=id,zone=zone,start=GetTime(),samples=0,items={}};report('Farm session started. Use /sf track stop when finished.')
- elseif msg=='stop' then
-  if not active then report('No session running.');return end
-  local a=active;active=nil;local duration=GetTime()-a.start
-  if duration<300 or a.samples<10 then report('Session too short; need 5 minutes and 10 observed corpses.');return end
-  local key=tostring(a.zone)..':'..tostring(a.npc);local v=db[key]
-  if v then v.elapsed=(v.elapsed or 0)+duration;v.intervals=(v.intervals or 0)+1;v.sessionSamples=(v.sessionSamples or 0)+a.samples end
-  report(string.format('%d observed corpses in %.1f minutes (%.0f/hr). Not a verified kill count.',a.samples,duration/60,a.samples*3600/duration))
-  if SmartFarmRefreshRanks then SmartFarmRefreshRanks() end
- elseif msg=='reset' then SmartFarmSaleDB.observations={};active=nil;report('Local observations cleared.')
- else
-  local n,s=0,0;for _,v in pairs(db) do n=n+1;s=s+(v.samples or 0) end
-  report(string.format('%d creature/zone records, %d observed corpses. /sf track on|off|start|stop|reset',n,s))
- end
-end
-f:SetScript('OnEvent',function(_,event) if event=='LOOT_OPENED' then pcall(onLoot) elseif event=='PLAYER_ENTERING_WORLD' then active=nil;seen={} end end)
-pcall(f.RegisterEvent,f,'LOOT_OPENED')
-pcall(f.RegisterEvent,f,'PLAYER_ENTERING_WORLD')
+f:SetScript('OnEvent',function(_,event,...)
+ if not active then return end
+ if event=='PARTY_KILL' then kill(...)
+ elseif event=='CHAT_MSG_LOOT' then loot(...)
+ elseif event=='CHAT_MSG_MONEY' then money(...)
+ elseif event=='PLAYER_TARGET_CHANGED' then cacheTarget('target')
+ elseif event=='UPDATE_MOUSEOVER_UNIT' then cacheTarget('mouseover')
+ elseif event=='ZONE_CHANGED_NEW_AREA' or event=='GROUP_ROSTER_UPDATE' then
+  local map=location();if map~=active.map or group() then active.invalid=true end
+ elseif event=='PLAYER_LOGOUT' then active=nil end
+end)
+for _,e in ipairs({'PARTY_KILL','CHAT_MSG_LOOT','CHAT_MSG_MONEY','PLAYER_TARGET_CHANGED','UPDATE_MOUSEOVER_UNIT','ZONE_CHANGED_NEW_AREA','GROUP_ROSTER_UPDATE','PLAYER_LOGOUT'}) do pcall(f.RegisterEvent,f,e) end
