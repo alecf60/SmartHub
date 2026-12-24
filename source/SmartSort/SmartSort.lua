@@ -1,4 +1,4 @@
--- SmartSort 1.2.7: deterministic inventory policy, no vendor actions.
+-- SmartSort 1.2.8: deterministic inventory policy, no vendor actions.
 local _, S = ...
 S = S or {}
 local C = C_Container
@@ -195,7 +195,8 @@ local function refreshProtected()
   protected={[6948]=true}
   local api=C_EquipmentSet
   if api and api.GetEquipmentSetIDs and api.GetItemIDs then
-    local ids=api.GetEquipmentSetIDs() or {}
+    local ok,ids=pcall(api.GetEquipmentSetIDs)
+    ids=ok and type(ids)=="table" and ids or {}
     for _,setID in pairs(ids) do
       local ok,items=pcall(api.GetItemIDs,setID)
       if ok and type(items)=="table" then
@@ -257,23 +258,76 @@ local function policy(v, rules, keepProtected)
   return 4,cat,sc
 end
 S.Policy=policy
-local function bagFrame(kind)
-  kind=kind or "inventory"
-  local addon=_G.Bagnon
-  if type(addon)=="table" and addon.Frames and addon.Frames.Get then
-    local ok,f=pcall(addon.Frames.Get,addon.Frames,kind)
-    if ok and f and f[0] then return f end
-  end
-  if kind=="bank" then
-    for _,name in ipairs({"BagnonBank","BagnonFramebank","BagnonFrameBank"}) do
-      local f=_G[name]; if f and f.GetExtraButtons and f.Layout then return f end
+-- Bagnon can construct different frames for each character/profile and can
+-- recycle them after login. Prefer a visible matching frame, not a fixed suffix.
+local foundFrames={inventory={},bank={}}
+local lastDiscovery=-math.huge
+local function frameObject(f)
+  return (type(f)=="table" or type(f)=="userdata") and type(f.IsShown)=="function"
+end
+local function frameVisible(f) return f and (type(f.IsVisible)=="function" and f:IsVisible() or type(f.IsVisible)~="function" and f:IsShown()) end
+local function frameKind(f)
+  if not frameObject(f) then return end
+  local id=type(f.id)=="string" and f.id:lower()
+  if id=="inventory" or id=="bank" then return id end
+  local name=type(f.GetName)=="function" and f:GetName()
+  name=type(name)=="string" and name:lower() or ""
+  if name:match("^bagnoninventory%d*$") or name:match("^bagnonframeinventory%d*$") then return "inventory" end
+  if name:match("^bagnonbank%d*$") or name:match("^bagnonframebank%d*$") then return "bank" end
+end
+local function remember(f,kind)
+  if frameObject(f) then foundFrames[kind][f]=true; return f end
+end
+local function discoverFrames()
+  if not EnumerateFrames or now()-lastDiscovery<.5 then return end
+  lastDiscovery=now()
+  local f=EnumerateFrames()
+  while f do
+    local name=type(f.GetName)=="function" and f:GetName()
+    -- Match Bagnon frames, including generic numbered windows with a frame ID;
+    -- don't mistake another addon's inventory widget for a Bagnon window.
+    if (type(name)=="string" and name:lower():match("^bagnon")) or
+        (not name and f.ItemGroup and type(f.GetExtraButtons)=="function" and type(f.Layout)=="function") then
+      local kind=frameKind(f)
+      if kind and (type(f.GetExtraButtons)=="function" or f.ItemGroup or
+          (name and (name:lower():match("^bagnonframe") or name:lower():match("^bagnon"..kind.."%d*$")))) then
+        remember(f,kind)
+      end
     end
+    f=EnumerateFrames(f)
   end
+end
+local function bagFrame(kind,discover)
+  kind=kind or "inventory"
+  local candidates=foundFrames[kind]
+  if not candidates then return end
+  local addon=_G.Bagnon
+  local frames=addon and addon.Frames
+  local preferred
+  if frames and type(frames.Get)=="function" then
+    local ok,f=pcall(frames.Get,frames,kind)
+    if ok then preferred=remember(f,kind) end
+  end
+  for _,name in ipairs(kind=="bank" and {"BagnonBank","BagnonFramebank","BagnonFrameBank"} or
+      {"BagnonInventory","BagnonFrameinventory","BagnonFrameInventory"}) do
+    remember(_G[name],kind)
+  end
+  -- Current Bagnon pools may allocate more than twelve frames.
   local prefix=kind=="bank" and "BagnonBank" or "BagnonInventory"
   for i=1,12 do
     local f=_G[prefix..i]
-    if f and (not f.id or f.id==kind) then return f end
+    if frameObject(f) and (not f.id or frameKind(f)==kind) then remember(f,kind) end
   end
+  if discover then discoverFrames() end
+  if preferred and frameVisible(preferred) and (not frameKind(preferred) or frameKind(preferred)==kind) then return preferred end
+  local fallback
+  for f in pairs(candidates) do
+    local actual=frameKind(f)
+    if actual and actual~=kind then candidates[f]=nil
+    elseif frameVisible(f) then return f
+    else fallback=fallback or f end
+  end
+  return preferred or fallback
 end
 S.BagFrame=bagFrame
 local function order()
@@ -655,9 +709,6 @@ local function login()
   if db.cacheSchema~=5 or db.cacheBuild~=build or type(db.cache)~="table" then
     db.cache={}; db.cacheSchema=5; db.cacheBuild=build
   end
-  refreshProtected(); allDirty()
-  -- Prime index, without moving the inventory until login is settled.
-  for b=0,4 do rescan(b); dirty[b]=nil end
   SLASH_SMARTSORT1="/ss"
   SlashCmdList.SMARTSORT=function(msg)
     msg=(msg or ""):lower():match("^%s*(.-)%s*$")
@@ -692,9 +743,18 @@ local function login()
     elseif S.Toggle then S.Toggle() end
   end
   for _,fn in ipairs({"ToggleAllBags","ToggleBackpack","OpenAllBags","OpenBackpack"}) do
-    if type(_G[fn])=="function" and hooksecurefunc then hooksecurefunc(fn,function() timer(0,attach) end) end
+    if type(_G[fn])=="function" and hooksecurefunc then
+      pcall(hooksecurefunc,fn,function() timer(0,attach); timer(.4,attach); timer(1.5,attach) end)
+    end
   end
-  attach(); timer(.5,attach); timer(2,attach)
+  attach(); timer(.5,attach); timer(2,attach); timer(5,attach)
+  -- Register commands and UI first: an unavailable item or equipment API on
+  -- a newly logged-in character must not prevent SmartSort's controls loading.
+  refreshProtected(); allDirty()
+  for b=0,4 do
+    local ok=pcall(rescan,b)
+    if ok then dirty[b]=nil end
+  end
   if db.auto then timer(.5,function() if db.auto then S.Request(true,false) end end) end
 end
 local starts={MERCHANT_SHOW="merchant",TRADE_SHOW="trade",AUCTION_HOUSE_SHOW="auction"}
@@ -716,7 +776,7 @@ frame:SetScript("OnEvent",function(_,event,arg,success)
     bankOpen=true; externalSettleUntil=now()+.25
     inventoryRequested=inventoryRequested or requested or pending~=nil
     requested=false;pending=nil;plan=nil;index={};dirty={};scope="bank";refreshBankIDs()
-    timer(0,attach); timer(.3,attach)
+    timer(0,attach); timer(.3,attach); timer(1.5,attach); timer(4,attach)
     if db.auto then
       -- Bank slots can arrive after the open event; allow the UI and server data to settle.
       timer(.25,function() if bankOpen and db.auto then S.Request(true,false,"bank") end end)
@@ -763,5 +823,5 @@ frame:SetScript("OnEvent",function(_,event,arg,success)
   elseif ends[event] then busy[ends[event]]=nil; schedule(0)
   elseif event=="PLAYER_REGEN_ENABLED" or event=="CURSOR_UPDATE" or event=="ITEM_LOCK_CHANGED" then
     schedule(0); if event=="PLAYER_REGEN_ENABLED" then attach() end
-  elseif event=="BAG_OPEN" or event=="ADDON_LOADED" or event=="PLAYER_ENTERING_WORLD" then timer(0,attach); if event=="PLAYER_ENTERING_WORLD" then timer(.3,attach) end end
+  elseif event=="BAG_OPEN" or event=="ADDON_LOADED" or event=="PLAYER_ENTERING_WORLD" then timer(0,attach); if event~="ADDON_LOADED" then timer(.3,attach); timer(1.5,attach) end end
 end)

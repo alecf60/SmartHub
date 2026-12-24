@@ -19,3 +19,5 @@ Combat, cursor, merchant, trade and auction interactions defer moves. Mailbox lo
 1.2.5: strict inventory/bank container isolation at discovery, planning and pickup; queued sort scopes finish separately. Native right-click transfers settle before automatic sorting. Existing rules and UI unchanged.
 
 1.2.6: Silent sorting option (default on). Temporarily mutes inventory pickup/drop files only during SmartSort cursor moves; no global sound setting changes. Disable in /ss if the client does not support immediate sound restoration or another sound addon conflicts.
+
+1.2.8: Account-wide settings retained. Discover the current Bagnon inventory/bank frames on each character, including lazy, pooled and alternate frame names. Reattach after open/profile changes, fall back to stock backpack/bank panels when Bagnon is inactive, and avoid sorting from cached character views. Commands and button initialization no longer depend on initial bag metadata.

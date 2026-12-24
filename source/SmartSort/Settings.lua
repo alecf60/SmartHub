@@ -179,8 +179,14 @@ local function makeBagButton(f,kind)
   b:SetPushedTexture("Interface\\Buttons\\UI-Quickslot-Depress")
   b:SetScript("OnClick",function(_,key)
     if key=="RightButton" then S.Toggle()
-    elseif kind=="bank" then S.Request(true,true,"bank")
-    elseif not f.IsCached or not f:IsCached() then S.Request(true,true,"inventory") end
+    else
+      -- Browsing another character's cached Bagnon bags/bank is read-only.
+      if type(f.IsCached)=="function" then
+        local ok,cached=pcall(f.IsCached,f)
+        if not ok or cached then return end
+      end
+      S.Request(true,true,kind)
+    end
   end)
   b:SetScript("OnEnter",function(self)
     GameTooltip:SetOwner(self,"ANCHOR_TOP"); GameTooltip:SetText("SmartSort")
@@ -191,37 +197,124 @@ local function makeBagButton(f,kind)
   return b
 end
 local attached={}
-local function attachFrame(f,kind)
-  if not f or attached[f] or InCombatLockdown() then return end
-  -- Bagnon computes its menu width and search/title anchors from
-  -- GetExtraButtons. Supply our button through that normal layout path.
-  if type(f.GetExtraButtons)=="function" and type(f.Layout)=="function" then
-    local b=makeBagButton(f,kind); local old=f.GetExtraButtons
-    local auto
-    if kind~="bank" then
-      auto=CreateFrame("CheckButton",nil,f,"UICheckButtonTemplate"); auto:SetSize(20,20)
-      auto:SetScript("OnClick",function(self) S.SetAuto(self:GetChecked()) end)
-      auto:SetScript("OnEnter",function(self) GameTooltip:SetOwner(self,"ANCHOR_TOP"); GameTooltip:SetText("SmartSort: automatic loot placement"); GameTooltip:AddLine("Check to automatically sort incoming items.",1,1,1); GameTooltip:Show() end)
-      auto:SetScript("OnLeave",function() GameTooltip:Hide() end)
-      autoButtons[f]=auto; local db=S.GetDB(); if db then auto:SetChecked(db.auto) end
-    end
-    f.GetExtraButtons=function(self,...)
-      local original=old(self,...) or {}
-      local buttons={}
-      for _,v in ipairs(original) do if v then buttons[#buttons+1]=v end end
-      buttons[#buttons+1]=b
-      if auto then buttons[#buttons+1]=auto end
-      return buttons
-    end
-    attached[f]=b
-    if f:IsShown() then f:Layout() end
-  else
-    -- Older Bagnon: no unsafe guessed anchor; slash command remains usable.
-    attached[f]=false
+local function makeAuto(f)
+  local auto=CreateFrame("CheckButton",nil,f,"UICheckButtonTemplate"); auto:SetSize(20,20)
+  auto:SetScript("OnClick",function(self) S.SetAuto(self:GetChecked()) end)
+  auto:SetScript("OnEnter",function(self) GameTooltip:SetOwner(self,"ANCHOR_TOP"); GameTooltip:SetText("SmartSort: automatic loot placement"); GameTooltip:AddLine("Check to automatically sort incoming items.",1,1,1,true); GameTooltip:Show() end)
+  auto:SetScript("OnLeave",function() GameTooltip:Hide() end)
+  autoButtons[f]=auto; local db=S.GetDB(); if db then auto:SetChecked(db.auto) end
+  return auto
+end
+local function anchorOutside(f,entry)
+  local b,auto=entry.button,entry.auto
+  b:ClearAllPoints(); b:SetPoint("BOTTOMLEFT",f,"TOPLEFT",4,1); b:Show()
+  if auto then auto:ClearAllPoints(); auto:SetPoint("LEFT",b,"RIGHT",2,0); auto:Show() end
+end
+local function layout(f,entry)
+  if entry.native or not entry.wrapper then anchorOutside(f,entry); return end
+  -- Reinstall if a profile change replaces the extra-button provider.
+  if f.GetExtraButtons~=entry.wrapper then
+    local old=f.GetExtraButtons
+    if type(old)~="function" then anchorOutside(f,entry); return end
+    entry.old=old; f.GetExtraButtons=entry.wrapper
+  end
+  local ok=pcall(f.Layout,f)
+  if not ok then
+    if f.GetExtraButtons==entry.wrapper then f.GetExtraButtons=entry.old end
+    entry.wrapper=nil
+    anchorOutside(f,entry); return
+  end
+  if entry.button:GetNumPoints()==0 or not entry.button:IsShown() or
+      (entry.auto and (entry.auto:GetNumPoints()==0 or not entry.auto:IsShown())) then
+    anchorOutside(f,entry)
   end
 end
+local function attachFrame(f,kind,native)
+  if not f or InCombatLockdown() or not f:IsShown() then return end
+  local entry=attached[f]
+  if entry then
+    if entry.kind~=kind then
+      -- A pooled frame has changed roles. Reuse its button for the new scope.
+      if entry.wrapper and f.GetExtraButtons==entry.wrapper then f.GetExtraButtons=entry.old end
+      entry.button:Hide(); if entry.auto then entry.auto:Hide(); autoButtons[f]=nil end
+      attached[f]=nil
+    else
+      if native then entry.button:Show(); if entry.auto then entry.auto:Show() end
+      elseif entry.wrapper and f.GetExtraButtons~=entry.wrapper then layout(f,entry) end
+      return
+    end
+  end
+  entry={kind=kind,native=native,button=makeBagButton(f,kind)}
+  if kind=="inventory" then entry.auto=makeAuto(f) end
+  attached[f]=entry
+  if not native and type(f.GetExtraButtons)=="function" and type(f.Layout)=="function" then
+    entry.old=f.GetExtraButtons
+    entry.wrapper=function(self,...)
+      local original=entry.old(self,...) or {}
+      local buttons={}
+      for _,v in ipairs(original) do if v and v~=entry.button and v~=entry.auto then buttons[#buttons+1]=v end end
+      buttons[#buttons+1]=entry.button
+      if entry.auto then buttons[#buttons+1]=entry.auto end
+      return buttons
+    end
+    f.GetExtraButtons=entry.wrapper
+  end
+  layout(f,entry)
+  -- Hidden windows are laid out again by their own OnShow scripts.
+  if type(f.HookScript)=="function" then f:HookScript("OnShow",function()
+    if not InCombatLockdown() and attached[f]==entry and not entry.native then layout(f,entry) end
+  end) end
+end
 
+local function visible(f)
+  if not f or type(f.IsShown)~="function" then return false end
+  if type(f.IsVisible)=="function" then return f:IsVisible() end
+  return f:IsShown()
+end
+local function nativeInventory()
+  if visible(ContainerFrameCombinedBags) then return ContainerFrameCombinedBags end
+  for i=1,NUM_CONTAINER_FRAMES or 13 do
+    local f=_G["ContainerFrame"..i]
+    if visible(f) and type(f.GetID)=="function" and f:GetID()==0 then return f end
+  end
+end
+local watched, hooked={},{ }
+local function watch(f)
+  if not f or watched[f] or type(f.HookScript)~="function" then return end
+  watched[f]=true
+  f:HookScript("OnShow",function() C_Timer.After(0,S.Attach) end)
+end
+local function watchBagnon()
+  local addon=_G.Bagnon
+  if not addon or not hooksecurefunc then return end
+  for _,object in ipairs({addon,addon.Frames}) do
+    if object then
+      hooked[object]=hooked[object] or {}
+      for _,method in ipairs({"Show","Toggle","ShowFrame","ToggleFrame"}) do
+        if not hooked[object][method] and type(object[method])=="function" then
+          local ok=pcall(hooksecurefunc,object,method,function()
+            C_Timer.After(0,S.Attach); C_Timer.After(.4,S.Attach)
+          end)
+          if ok then hooked[object][method]=true end
+        end
+      end
+    end
+  end
+end
 function S.Attach()
-  attachFrame(S.BagFrame("inventory"),"inventory")
-  attachFrame(S.BagFrame("bank"),"bank")
+  if InCombatLockdown() then return end
+  watchBagnon()
+  local inventory=S.BagFrame("inventory",true)
+  local bank=S.BagFrame("bank",true)
+  watch(inventory); watch(bank); watch(BankFrame); watch(ContainerFrameCombinedBags)
+  for i=1,NUM_CONTAINER_FRAMES or 13 do watch(_G["ContainerFrame"..i]) end
+  local ni=not visible(inventory) and nativeInventory()
+  local nb=not visible(bank) and visible(BankFrame) and BankFrame
+  for f,entry in pairs(attached) do
+    if entry.native and f~=ni and f~=nb then
+      entry.button:Hide(); if entry.auto then entry.auto:Hide() end
+    end
+  end
+  if visible(inventory) then attachFrame(inventory,"inventory") elseif ni then attachFrame(ni,"inventory",true) end
+  if visible(bank) then attachFrame(bank,"bank") elseif nb then attachFrame(nb,"bank",true) end
 end
