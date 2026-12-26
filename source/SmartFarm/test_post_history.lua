@@ -18,7 +18,8 @@ C_Item={
  GetItemLocation=function(g) for key,v in pairs(slots) do if v.g==g then local b,s=key:match('(%d+):(%d+)');return {b=tonumber(b),s=tonumber(s)} end end end,
  GetItemInfoInstant=function(id) if id==100 or id==101 then return id,'Armor','Mail','INVTYPE_SHOULDER',0,4 end
   if id==200 then return id,'Trade Goods','Cloth','',0,7 end end,
- GetItemMaxStackSizeByID=function(id) return id==100 and 1 or 20 end
+ GetItemMaxStackSizeByID=function(id) if id==100 or id==300 or id==301 or id==302 then return 1 elseif id==303 then return nil elseif id==304 then return 0 end return 20 end,
+ GetItemInfo=function(id) if id==303 then return 'Misc',nil,nil,nil,nil,nil,nil,1 end end
 }
 Enum={TooltipDataType={Item=1}}
 TooltipDataProcessor={AddTooltipPostCall=function(_,fn) callback=fn end}
@@ -35,7 +36,7 @@ local function loc(s) return ItemLocation:CreateFromBagAndSlot(0,s) end
 local function put(s,g,id) slots['0:'..s]={g=g,id=id or 100} end
 local function remove(s) slots['0:'..s]=nil end
 local function post(s) hooks.PostItem(loc(s),1,1,0,100) end
-local function success(a) info[a]={itemKey={itemID=100},quantity=1};event('AUCTION_HOUSE_AUCTION_CREATED',a) end
+local function success(a,id) info[a]={itemKey={itemID=id or 100},quantity=1};event('AUCTION_HOUSE_AUCTION_CREATED',a) end
 local function tooltip(g,id,s,expected)
  lines={};callback(GameTooltip,{guid=g,id=id});if s then hooks.SetBagItem(GameTooltip,0,s) end
  assert(#lines==(expected and 1 or 0), 'unexpected line count '..#lines)
@@ -64,4 +65,24 @@ assert(not SmartFarmDB.postCounts['Item-B'])
 post(2);post(4);remove(2);success(5);remove(4);success(6)
 assert(not SmartFarmDB.postCounts['Item-B'] and not SmartFarmDB.postCounts['Item-C'])
 assert(SmartFarmDB.characters.test.farms[1]=='preserve')
-print('Per-instance posting history, delayed confirmation, duplicate events, tooltip deduplication and gear-only checks passed')
+-- Standalone recipes, patterns, blueprints and miscellaneous items.
+event('AUCTION_HOUSE_CLOSED');event('AUCTION_HOUSE_SHOW')
+for i,id in ipairs({300,301,302,303}) do
+ local g='Item-RecipeOrMisc'..id
+ put(7,g,id);tooltip(g,id,7,'Times Posted: 0')
+ post(7);remove(7);success(10+i,id)
+ assert(SmartFarmDB.postCounts[g]==1)
+ put(7,g,id);tooltip(g,id,7,'Times Posted: 1')
+ put(8,g..'-new',id);tooltip(g..'-new',id,8,'Times Posted: 0')
+end
+put(7,'Item-Unknown',304);tooltip('Item-Unknown',304,7,nil)
+put(7,'Item-StackableRecipe',305);tooltip('Item-StackableRecipe',305,7,nil)
+post(7);remove(7);success(20,305);assert(not SmartFarmDB.postCounts['Item-StackableRecipe'])
+-- Even one currently owned unit of a stackable item is excluded.
+put(7,'Item-Stackable',200);hooks.PostCommodity(loc(7),1,1,100);remove(7);success(21,200)
+assert(not SmartFarmDB.postCounts['Item-Stackable'])
+-- If the client sends a standalone item through the commodity method, count it too.
+put(7,'Item-SingleCommodity',300);hooks.PostCommodity(loc(7),1,1,100);remove(7);success(22,300)
+assert(SmartFarmDB.postCounts['Item-SingleCommodity']==1)
+assert(SmartFarmDB.postCounts['Item-A']==3)
+print('Per-instance counts, standalone recipes/blueprints/misc, fallback metadata, stack exclusions and history preservation passed')

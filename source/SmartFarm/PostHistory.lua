@@ -14,20 +14,21 @@ local function history()
  if type(SmartFarmDB.postCounts)~='table' then SmartFarmDB.postCounts={} end
  return SmartFarmDB.postCounts
 end
-local function gear(item)
- if not I then return false end
- local id,_,_,equip,_,class=SF.safe(I.GetItemInfoInstant,item)
+-- Max stack capacity, not class or the current stack count, defines eligibility.
+-- Recipes, plans, books, bags, miscellaneous items and equipment share this path.
+local function unstackable(item)
+ if not I or not SF.num(item) or item<=0 then return false end
  local stack=SF.safe(I.GetItemMaxStackSizeByID,item)
- if stack==nil then
+ if not SF.num(stack) or stack==0 then
   local _,_,_,_,_,_,_,s=SF.safe(I.GetItemInfo,item);stack=s
  end
- return SF.num(id) and (class==2 or class==4) and SF.str(equip) and equip~='' and equip~='INVTYPE_NON_EQUIP' and stack==1,id
+ return stack==1
 end
 local function identity(loc)
  if not loc or not I then return end
  local g=guid(SF.safe(I.GetItemGUID,loc))
  local id=SF.safe(I.GetItemID,loc)
- local eligible=gear(id)
+ local eligible=unstackable(id)
  if g and eligible then return g,id end
 end
 local function bagLocation(b,s)
@@ -42,7 +43,6 @@ local function attempt(loc,_,quantity,bid,buyout)
  -- ConfirmPostItem repeats the same candidate (a warning is not a listing).
  pending={guid=g,id=id,loc=loc,at=GetTime(),bid=bid,buyout=buyout}
 end
-local function otherPost() if pending then uncertain=true end;pending=nil end
 local function remember(id)
  seen[id]=true;seenOrder[#seenOrder+1]=id
  if #seenOrder>256 then seen[table.remove(seenOrder,1)]=nil end
@@ -82,7 +82,7 @@ local function created(auction)
  end
 end
 local function add(tooltip,g,id)
- if tooltip~=GameTooltip or not g or not gear(id) then return end
+ if tooltip~=GameTooltip or not g or not unstackable(id) then return end
  local db=history();if not db then return end
  -- Modern tooltip callbacks and SetBagItem can both run for the same tooltip.
  -- Look for our actual line rather than deduplicating by item ID or hyperlink.
@@ -123,7 +123,7 @@ local function install()
  if installed or not I or not A or not hooksecurefunc then return end
  installed=true
  for _,entry in ipairs({{'PostItem',attempt},{'ConfirmPostItem',attempt},
-                        {'PostCommodity',otherPost},{'ConfirmPostCommodity',otherPost}}) do
+                        {'PostCommodity',attempt},{'ConfirmPostCommodity',attempt}}) do
   if type(A[entry[1]])=='function' then pcall(hooksecurefunc,A,entry[1],entry[2]) end
  end
  local kind=Enum and Enum.TooltipDataType and Enum.TooltipDataType.Item
