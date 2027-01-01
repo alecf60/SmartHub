@@ -33,12 +33,31 @@
     }
   },
   "SmartFarm": {
-    "version": "3.0.5",
-    "path": "releases/SmartFarm-3.0.5.zip",
-    "sha256": "e9b3fdae1ec97c0b08dda84f7ee46fa1e78dc9f9394fcbf96e74341aef6c4be6",
+    "version": "3.0.6",
+    "path": "releases/SmartFarm-3.0.6.zip",
+    "sha256": "9767b250637494d2363c5eceda4365b48d648aff6564c9ba96f16f89b14162bf",
     "icon": {
       "path": "icons/SmartFarm.png",
       "sha256": "689bbf90df0cf9287f89a6eaeaa63983361c5d8b778f53866950cba25f5bb68a"
+    },
+    "migration_only": true
+  },
+  "SmartFarmGold": {
+    "version": "3.1.0",
+    "path": "releases/SmartFarmGold-3.1.0.zip",
+    "sha256": "85d8830e578d24d12527570a58dea696a7329829544c142aceb1701b3bea2caf",
+    "icon": {
+      "path": "icons/SmartFarmGold.png",
+      "sha256": "79a4256daf0f5ad9275919539f5202400179ac431c5f417fa20c1f4fd4b85bc9"
+    }
+  },
+  "SmartFarmExp": {
+    "version": "1.0.0",
+    "path": "releases/SmartFarmExp-1.0.0.zip",
+    "sha256": "0edfb4e62ec8fbb95dc2676f3e1cffb6ee473c523e31d69e607091f8e0d2d864",
+    "icon": {
+      "path": "icons/SmartFarmExp.png",
+      "sha256": "c157a89d4ee6e371f08c6230425d173e2e9589666b29d828511d90453db3ad69"
     }
   }
 }

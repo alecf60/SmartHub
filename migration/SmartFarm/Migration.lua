@@ -1,0 +1,1 @@
+-- Intentionally no events, UI, or tracking. Optional dependency loads legacy data.

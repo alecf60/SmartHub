@@ -1,11 +1,11 @@
 {
-  "version": "1.3.0",
-  "base_version": "1.2.2",
+  "version": "1.3.1",
+  "base_version": "1.3.0",
   "patches": [
     {
       "file": "SmartHub.py",
-      "before": "adc822464aadb3083cd59d6659a49a22fd35010eb8f0d96b37b363d2694bcc0e",
-      "after": "6d04f63d4f6434895a20f6705620b4e72880a431f9552a4bf73e670e1b87e1bd",
+      "before": "6d04f63d4f6434895a20f6705620b4e72880a431f9552a4bf73e670e1b87e1bd",
+      "after": "97cc0229a61704c6ff3eb6e18910e624521e1e4c8af70c9371b86e8df8ed5106",
       "path": "launcher/SmartHub.py"
     }
   ]

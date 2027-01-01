@@ -1,0 +1,5 @@
+# SmartFarmExp 1.0.0
+/sfe opens the window; /sfe goal 40000 sets the reference green target at level 44.
+Start/Stop, Pause/Resume and Reset (confirmation) act only on the current farm. Death and AFK pause; resume manually. A reload restores the unsaved draft paused. XP is awarded by the server kill messages, excluding quests and exploration. PARTY_KILL and unit observations supplement attribution; missing or restricted events are not invented. Group, raid and instance kills are supported. Indoor coordinates can be unavailable; zone text remains available and navigation requires valid coordinates.
+Saved green/yellow/red rankings use calibrated baseline XP excluding rested, scaled to current level using a community-observed Forever formula (not official), assuming the same kill pace and group context. Incomplete data and early samples are gray. Current actual XP/hr includes rested; ETA accounts for remaining rested XP. Forecasts are estimates, not promises.
+Test: texlua source/SmartFarmExp/test_exp.lua. Live client verification still required for event/locale availability, level-up order, simultaneous AoE kills, group loot credit, dungeon mapping and visible UI.

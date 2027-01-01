@@ -4,15 +4,15 @@ import tkinter as tk
 from tkinter import ttk, filedialog, messagebox, simpledialog
 import reporting
 import hub_update
-HUB_VERSION="1.3.0"
+HUB_VERSION="1.3.1"
 ROOT=Path(os.environ.get('LOCALAPPDATA',str(Path.home())))/'SmartHub'
 ROOT.mkdir(parents=True,exist_ok=True)
 logging.basicConfig(filename=ROOT/'hub.log',level=logging.INFO,format='%(asctime)s %(levelname)s %(message)s')
-NAMES=('SmartPath','SmartSort','SmartFarm')
+NAMES=('SmartPath','SmartSort','SmartFarmGold','SmartFarmExp')
 
 def catalog_names(manifest):
     if not isinstance(manifest,dict): raise ValueError('Invalid addon catalog')
-    return tuple(n for n,e in manifest.items() if re.fullmatch(r'Smart[A-Za-z0-9_]{1,40}',n) and n!='SmartAuction' and isinstance(e,dict) and isinstance(e.get('version'),str) and ('patches' in e or 'path' in e))
+    return tuple(n for n,e in manifest.items() if re.fullmatch(r'Smart[A-Za-z0-9_]{1,40}',n) and n not in ('SmartAuction','SmartFarm') and isinstance(e,dict) and isinstance(e.get('version'),str) and ('patches' in e or 'path' in e))
 BASE='https://raw.githubusercontent.com/alecf60/SmartHub/refs/heads/main/'
 DEFAULT=r'C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns'
 
@@ -44,7 +44,7 @@ def replace(folder,name,source):
     return _replace(folder,name,source)
 def _replace(folder,name,source):
     import time
-    if name not in NAMES or not folder.is_dir() or folder.name.lower()!='addons': raise ValueError('Invalid addon destination')
+    if name not in (*NAMES,'SmartFarm') or not folder.is_dir() or folder.name.lower()!='addons': raise ValueError('Invalid addon destination')
     target=folder/name
     if target.is_symlink(): raise ValueError('Refusing symlink')
     backups=ROOT/'backups'/name; backups.mkdir(parents=True,exist_ok=True)
@@ -131,7 +131,7 @@ def uninstall_targets(folder,name,delete_settings=False):
 class App:
     def __init__(self):
         global NAMES
-        self.cfg=load(); NAMES=tuple(dict.fromkeys((*NAMES,*(n for n in self.cfg.get("catalog",[]) if isinstance(n,str) and re.fullmatch(r"Smart[A-Za-z0-9_]{1,40}",n) and n!="SmartAuction")))); self.root=tk.Tk();
+        self.cfg=load(); NAMES=tuple(dict.fromkeys((*NAMES,*(n for n in self.cfg.get("catalog",[]) if isinstance(n,str) and re.fullmatch(r"Smart[A-Za-z0-9_]{1,40}",n) and n not in ("SmartAuction","SmartFarm"))))); self.root=tk.Tk();
         try: self.root.iconbitmap(str(Path(__file__).parent/'SmartHub.ico'))
         except tk.TclError: pass
         self.root.title('SmartHub '+HUB_VERSION); self.root.geometry('1120x730'); self.root.minsize(900,620)
@@ -411,6 +411,12 @@ class App:
                 if NAMES!=old: self.q.put(('catalog',NAMES))
                 selected=managed_names(self.cfg) if requested is None else requested
                 for n in selected:
+                    try:
+                        if n=='SmartFarmGold' and (folder/'SmartFarm').exists():
+                            if 'SmartFarm' not in manifest: raise ValueError('Legacy migration package missing')
+                            update(folder,'SmartFarm',manifest['SmartFarm'])
+                    except Exception as e:
+                        logging.exception('Legacy SmartFarm migration'); results.append(n+': migration failed: '+str(e)); continue
                     try: results.append(n+': '+(update(folder,n,manifest[n]) if n in manifest else 'No release published'))
                     except Exception as e: logging.exception(n); results.append(n+': '+str(e))
                 self.q.put(('done','; '.join(results)))
