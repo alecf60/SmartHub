@@ -52,6 +52,35 @@ function SF.value(id,q,market)
  local listed=canAH and row and SF.num(row.price) and row.price*cut or 0
  return q*math.max(vendor,listed),listed>vendor and 'AH' or 'vendor',info
 end
+-- Live meter uses the exact same valuation rule as the saved farm ledger.
+-- Cache only item totals, not time or raw coins. Loot changes, a completed
+-- scan, or asynchronous item-info events invalidate the cache immediately.
+local liveCache
+function SF.invalidateLiveValues() liveCache=nil end
+function SF.liveStats(session,elapsed,market)
+ if not session then return end
+ market=market or {prices={}}
+ local now=SF.safe(GetTime) or 0
+ local revision=session.valueRevision
+ local cached=liveCache
+ if not cached or revision==nil or cached.session~=session or cached.revision~=revision
+  or cached.market~=market or cached.prices~=market.prices or cached.at~=market.at or cached.house~=market.house
+  or (cached.pending>0 and now-cached.checked>=5) then
+  cached={session=session,revision=revision,market=market,prices=market.prices,at=market.at,house=market.house,checked=now,pending=0,ah=0,vendor=0,items=0}
+  for id,q in pairs(session.items or {}) do
+   local value,source,info=SF.value(tonumber(id),q,market)
+   local bucket=source=='AH' and 'ah' or 'vendor';cached[bucket]=cached[bucket]+value;cached.items=cached.items+q
+   if not info.name or info.vendor==nil or info.bind==nil then cached.pending=cached.pending+q end
+  end
+  liveCache=cached
+ end
+ local coin=session.coin or 0
+ local total=coin+cached.ah+cached.vendor
+ return {coin=coin,ah=cached.ah,vendor=cached.vendor,total=total,
+  elapsed=math.max(0,elapsed or 0),gph=elapsed and elapsed>0 and total*3600/math.max(1,elapsed) or 0,
+  items=cached.items,pending=cached.pending,at=market.at,
+  partial=session.moneyUnparsed or session.lootUnparsed or false}
+end
 function SF.finish(session,elapsed,db)
  if not session or (elapsed<900 and not session.interrupted) or elapsed<=0 or session.invalid or (session.kills==0 and not next(session.items) and session.coin==0) then return nil end
  local lead,best=nil,0

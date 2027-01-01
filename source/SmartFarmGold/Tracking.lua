@@ -44,7 +44,7 @@ local function reconcile()
 end
 function SF.restoreDraft()
  if active or not SF.db or type(SF.db.draft)~='table' then return end
- active=SF.db.draft;active.runningSince=nil;active.seen=active.seen or {};active.names=active.names or {}
+ active=SF.db.draft;active.runningSince=nil;active.seen=active.seen or {};active.names=active.names or {};active.valueRevision=active.valueRevision or 0
  active.interrupted=true;active.paused='previous session'
  reconcile();report('Previous recording restored. Stop Tracking to save it.')
 end
@@ -105,6 +105,7 @@ local function loot(msg)
  if not link then return end
  local id=link:match('item:(%d+)');if not id or not SF.num(qty) or qty<1 then return end
  active.items[id]=(active.items[id] or 0)+qty
+ active.valueRevision=(active.valueRevision or 0)+1
 end
 local function money(msg)
  if not active then return end
@@ -132,6 +133,8 @@ function SF.toggle()
   reconcile()
   local elapsed=SF.elapsed()
   local a=active;active=nil;SF.db.draft=nil
+  -- Keep the final meter reading even for a short unsaved farm; archive rules are unchanged.
+  SF.db.lastLive=SF.liveStats(a,elapsed,SF.market());SF.invalidateLiveValues()
   if elapsed<900 and not a.interrupted then report('Discarded: session under 15 minutes.')
   else
    local farm=SF.finish(a,elapsed,SF.db)
@@ -143,7 +146,7 @@ function SF.toggle()
  if not SF.db then return end
  local map,x,y,zone=location();if not map then report('Current map coordinates unavailable.');return end
 
- active={map=map,x=x,y=y,zone=zone,start=GetTime(),elapsed=0,runningSince=GetTime(),kills=0,coin=0,items={},mobs={},seen={},names={}};checkpoint()
+ active={map=map,x=x,y=y,zone=zone,start=GetTime(),elapsed=0,runningSince=GetTime(),kills=0,coin=0,items={},valueRevision=0,mobs={},seen={},names={}};checkpoint()
  cacheTarget('target');report('Tracking started. Stop after at least 15 minutes.');update()
 end
 f:SetScript('OnEvent',function(_,event,...)

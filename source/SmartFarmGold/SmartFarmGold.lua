@@ -52,10 +52,13 @@ end
 local track=button('Start Tracking',128,function() SF.toggle() end);track:SetPoint('TOPLEFT',12,-52)
 local scan=button('Scan AH',105,function() SF.startScan() end);scan:SetPoint('LEFT',track,'RIGHT',5,0)
 local status=font(f,11,P.muted);status:SetPoint('TOPLEFT',13,-93);status:SetPoint('RIGHT',-13,0);status:SetJustifyH('LEFT');status:SetWordWrap(false)
-local heading=CreateFrame('Frame',nil,f);heading:SetPoint('TOPLEFT',12,-116);heading:SetPoint('TOPRIGHT',-12,-116);heading:SetHeight(24);fill(heading,'BACKGROUND',P.head)
+local livePanel=CreateFrame('Frame',nil,f);livePanel:SetPoint('TOPLEFT',12,-108);livePanel:SetPoint('TOPRIGHT',-12,-108);livePanel:SetHeight(24);livePanel:EnableMouse(true);fill(livePanel,'BACKGROUND',P.head)
+local liveLabel=font(livePanel,11,P.muted);liveLabel:SetPoint('LEFT',8,0);liveLabel:SetText('Gold / hour')
+local liveValue=font(livePanel,15,P.gold);liveValue:SetPoint('RIGHT',-8,0);liveValue:SetText('--')
+local heading=CreateFrame('Frame',nil,f);heading:SetPoint('TOPLEFT',12,-136);heading:SetPoint('TOPRIGHT',-12,-136);heading:SetHeight(24);fill(heading,'BACKGROUND',P.head)
 local col1=font(heading,10,P.muted);col1:SetPoint('LEFT',10,0);col1:SetText('RECORDED FARM')
 local col2=font(heading,10,P.gold);col2:SetPoint('RIGHT',10,0);col2:SetText('GOLD / HOUR')
-local scroll=CreateFrame('ScrollFrame',nil,f);scroll:SetPoint('TOPLEFT',12,-143);scroll:SetPoint('BOTTOMRIGHT',-22,26);scroll:EnableMouseWheel(true)
+local scroll=CreateFrame('ScrollFrame',nil,f);scroll:SetPoint('TOPLEFT',12,-163);scroll:SetPoint('BOTTOMRIGHT',-22,26);scroll:EnableMouseWheel(true)
 local rail=CreateFrame('Frame',nil,f);rail:SetPoint('TOPLEFT',scroll,'TOPRIGHT',4,0);rail:SetPoint('BOTTOMRIGHT',scroll,'BOTTOMRIGHT',10,0);fill(rail,'BACKGROUND',P.head)
 local thumb=rail:CreateTexture(nil,'ARTWORK');thumb:SetColorTexture(unpack(P.accent));thumb:SetWidth(4)
 local function syncThumb()
@@ -75,6 +78,38 @@ local rows={}
 local function coin(v)
  v=math.max(0,math.floor(v+.5));return string.format('%dg %02ds %02dc',math.floor(v/10000),math.floor(v/100)%100,v%100)
 end
+local lastMeter,meterActive
+local function meterText()
+ local a=SF.active()
+ local m=a and SF.liveStats(a,SF.elapsed(),SF.market()) or SF.db.lastLive
+ meterActive=a~=nil;lastMeter=m
+ local title=a and (a.paused and 'Paused gold / hour' or 'Live gold / hour') or (m and 'Last gold / hour' or 'Gold / hour')
+ liveLabel:SetText(title)
+ liveValue:SetText(m and (coin(m.gph)..'/hr') or '--')
+ if m and (m.pending>0 or m.partial) then liveValue:SetTextColor(1,.65,.35,1)
+ else liveValue:SetTextColor(unpack(P.gold)) end
+end
+local function meterTooltip()
+ GameTooltip:SetOwner(livePanel,'ANCHOR_RIGHT')
+ GameTooltip:SetText(meterActive and 'Current farm' or 'Last farm')
+ if not lastMeter then GameTooltip:AddLine('Start tracking to see live gold per hour.',.8,.8,.8,true);GameTooltip:Show();return end
+ local m=lastMeter
+ GameTooltip:AddLine('Estimated gold/hour: '..coin(m.gph),1,.82,.43)
+ GameTooltip:AddLine('Total estimated loot value: '..coin(m.total),1,1,1)
+ GameTooltip:AddLine('Raw coin looted: '..coin(m.coin))
+ GameTooltip:AddLine('Auction value after AH cut: '..coin(m.ah))
+ GameTooltip:AddLine('Vendor value: '..coin(m.vendor))
+ GameTooltip:AddLine(string.format('%d items | %d:%02d elapsed',m.items,math.floor(m.elapsed/60),math.floor(m.elapsed%60)),.65,.75,.73)
+ if m.at then GameTooltip:AddLine('AH scan: '..date('%m/%d %H:%M',m.at),.65,.75,.73)
+ else GameTooltip:AddLine('No AH scan: vendor values only.',.65,.75,.73) end
+ if m.pending>0 then GameTooltip:AddLine(m.pending..' items awaiting complete item data; estimate may change.',1,.65,.35,true) end
+ if m.partial then GameTooltip:AddLine('Some loot/coin messages were unreadable.',1,.65,.35,true) end
+ if m.elapsed<60 then GameTooltip:AddLine('Early sample; gold/hour can fluctuate.',1,.75,.3,true) end
+ GameTooltip:AddLine('Loot estimate only; selling items or spending gold does not change it.',.65,.75,.73,true)
+ GameTooltip:Show()
+end
+livePanel:SetScript('OnEnter',meterTooltip)
+livePanel:SetScript('OnLeave',function() GameTooltip:Hide() end)
 local function pin(farm)
  if not (farm.map and farm.map>0 and farm.x and farm.y) then return end
  if not (C_Map and C_Map.SetUserWaypoint and UiMapPoint and C_SuperTrack) then return end
@@ -117,6 +152,7 @@ local function row(i)
 end
 local function statusText()
  local a=SF.active()
+ meterText()
  track:SetText(a and 'Stop Tracking' or 'Start Tracking');scan:SetText(SF.scanning() and 'Cancel Scan' or 'Scan AH');track.normal=a and P.danger or P.button;track.bg:SetColorTexture(unpack(track.normal));status:SetTextColor(unpack(a and P.accent or P.muted))
  if a then local elapsed=SF.elapsed();status:SetText(string.format('%s | %d:%02d | %d kills',a.paused and 'Paused' or 'Recording',math.floor(elapsed/60),math.floor(elapsed%60),a.kills));return end
  if SF.scanStatus then status:SetText(SF.scanStatus);return end
@@ -139,7 +175,7 @@ grip:SetScript('OnMouseDown',function() f:StartSizing('BOTTOMRIGHT') end);grip:S
 f:SetScript('OnSizeChanged',function() SF.refresh() end)
 f:SetScript('OnShow',function() if SF.db then SF.db.shown=true;SF.refresh() end end)
 f.CloseButton:SetScript('OnClick',function() save();if SF.db then SF.db.shown=false end;f:Hide() end)
-local itemEvents=CreateFrame('Frame');itemEvents:RegisterEvent('GET_ITEM_INFO_RECEIVED');itemEvents:SetScript('OnEvent',function() SF.refresh() end)
+local itemEvents=CreateFrame('Frame');itemEvents:RegisterEvent('GET_ITEM_INFO_RECEIVED');itemEvents:SetScript('OnEvent',function() SF.invalidateLiveValues();SF.refresh() end)
 local tick=0;f:SetScript('OnUpdate',function(_,dt) tick=tick+dt;if tick>=1 then tick=0;if SF.db then statusText() end end end)
 SLASH_SMARTFARMGOLD1='/sfg';SlashCmdList.SMARTFARMGOLD=function() f:Show() end
 SLASH_SMARTFARMBOTH1='/sf'
