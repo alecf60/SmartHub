@@ -25,6 +25,14 @@ ready=false;SF.startScan();assert(queries==0);ready=true;tick();assert(queries==
 result(18,true);tick();assert(SF.db.market==old and SF.scanning());tick();assert(queries==2)
 result(18,true);tick();assert(SF.db.market==old and not SF.scanning())
 SF.startScan();result(100,false);tick();assert(pages==1);result(900,true);tick();assert(not SF.scanning() and SF.db.market~=old and SF.db.market.prices['900'].price==900)
+assert(SF.db.market.prices['901']==nil and SF.db.market.history['901'].price==901 and SF.db.market.history['901'].at==100)
+-- Another complete scan keeps omitted prices and updates returning items.
+SF.startScan();result(800,true);rows[1].minPrice=500;tick()
+assert(SF.db.market.prices['1'].price==500 and SF.db.market.history['1']==nil)
+assert(SF.db.market.history['900'].price==900 and SF.db.market.history['900'].at>100)
+assert(SF.db.market.history['901'].at==100)
+SF.startScan();result(900,true);rows[900].minPrice=777;tick()
+assert(SF.db.market.prices['900'].price==777 and SF.db.market.history['900']==nil and SF.db.market.history['901'].at==100)
 local good=SF.db.market
 SF.startScan();C_AuctionHouse.SendBrowseQuery({searchString='' });assert(not SF.scanning() and SF.db.market==good)
 SF.startScan();scripts.OnEvent(nil,'AUCTION_HOUSE_CLOSED');assert(not SF.scanning() and SF.db.market==good)

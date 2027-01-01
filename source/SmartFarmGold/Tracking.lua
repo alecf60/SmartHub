@@ -134,7 +134,11 @@ function SF.toggle()
   local elapsed=SF.elapsed()
   local a=active;active=nil;SF.db.draft=nil
   -- Keep the final meter reading even for a short unsaved farm; archive rules are unchanged.
-  SF.db.lastLive=SF.liveStats(a,elapsed,SF.market());SF.invalidateLiveValues()
+  SF.db.lastLive=SF.liveStats(a,elapsed,SF.market())
+  -- Retain only the last run's raw valuation inputs; later scans can reprice
+  -- the stopped meter without changing actual coin, quantities or elapsed time.
+  SF.db.lastLiveSession={coin=a.coin,items=a.items,elapsed=elapsed,valueRevision=0,moneyUnparsed=a.moneyUnparsed,lootUnparsed=a.lootUnparsed}
+  SF.invalidateLiveValues()
   if elapsed<900 and not a.interrupted then report('Discarded: session under 15 minutes.')
   else
    local farm=SF.finish(a,elapsed,SF.db)

@@ -37,8 +37,8 @@ now=120;assert(stats().gph==m.gph/2 and reads==before)
 event(nil,'PLAYER_MONEY');assert(stats().total==13553)
 event(nil,'CHAT_MSG_MONEY','Your share of the loot is 5 Silver.')
 assert(stats().coin==10703 and reads==before)
--- Missing item data remains provisional and resolves on metadata arrival.
-loot(7,1);assert(stats().pending==1 and stats().total==14053)
+-- Missing item data uses a provisional scanned price and resolves on metadata arrival.
+loot(7,1);assert(stats().pending==1 and stats().total==18803)
 metadata[7]={name='New loot',vendor=10,bind=0,quality=1}
 SF.invalidateLiveValues();assert(stats().pending==0 and stats().ah==7600 and stats().total==18803)
 -- A different scan/revision reprices consistently with the saved ledger.
@@ -47,6 +47,10 @@ assert(stats().ah==9350)
 local short=stats()
 SF.toggle();assert(#SF.db.farms==0 and SF.db.lastLive.total==short.total and SF.db.lastLive.gph==short.gph)
 assert(SF.db.draft==nil and SF.active()==nil)
+local raw=SF.db.lastLiveSession;assert(raw.elapsed==short.elapsed and raw.coin==short.coin and raw.items['5']==3)
+local fresh=SF.acceptScan(SF.db,'neutral',{['5']={price=3000}},300)
+local repriced=SF.liveStats(raw,raw.elapsed,fresh)
+assert(repriced.total>short.total and repriced.coin==short.coin and repriced.cachedItems==1)
 SF.toggle();assert(stats().total==0 and stats().gph==0)
 now=1020;loot(5,2);event(nil,'CHAT_MSG_MONEY','You loot 1 Gold.')
 local live=stats();SF.toggle()

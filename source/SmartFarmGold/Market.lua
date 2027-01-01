@@ -30,8 +30,8 @@ function SF.startScan()
  if not A.SendBrowseQuery or not A.GetBrowseResults or not A.HasFullBrowseResults or not A.RequestMoreBrowseResults then fail('Auction browse API unavailable');return end
  local sort=Enum and Enum.AuctionHouseSortOrder
  if not sort or not sort.Price or not sort.Name then fail('Auction sort API unavailable');return end
- local old=SF.db.market
- scan={started=GetTime(),last=GetTime(),house=SF.house(),phase='send',attempt=1,baseline=old and old.house==SF.house() and count(old.prices) or 0}
+ local house=SF.house();local old=SF.marketForHouse(SF.db,house)
+ scan={started=GetTime(),last=GetTime(),house=house,phase='send',attempt=1,baseline=old and count(old.prices) or 0}
  status('Waiting for auction house...');send()
 end
 local function read()
@@ -64,8 +64,8 @@ local function complete()
   else fail('Incomplete scan ('..n..' prices)') end
   return
  end
- SF.db.market={prices=prices,at=time(),house=scan.house};scan=nil
- status('Scan complete: '..n..' unique item prices')
+ local market=SF.acceptScan(SF.db,scan.house,prices,time());scan=nil
+ status('Scan complete: '..n..' current | '..count(market.history)..' cached')
 end
 -- Other addons and the auction UI share the browse result buffer. Do not
 -- mistake another search's results for the full-market query.

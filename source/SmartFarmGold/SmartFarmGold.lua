@@ -81,7 +81,11 @@ end
 local lastMeter,meterActive
 local function meterText()
  local a=SF.active()
- local m=a and SF.liveStats(a,SF.elapsed(),SF.market()) or SF.db.lastLive
+ local last=SF.db.lastLiveSession
+ local m
+ if a then m=SF.liveStats(a,SF.elapsed(),SF.market())
+ elseif last then m=SF.liveStats(last,last.elapsed,SF.market())
+ else m=SF.db.lastLive end
  meterActive=a~=nil;lastMeter=m
  local title=a and (a.paused and 'Paused gold / hour' or 'Live gold / hour') or (m and 'Last gold / hour' or 'Gold / hour')
  liveLabel:SetText(title)
@@ -98,6 +102,10 @@ local function meterTooltip()
  GameTooltip:AddLine('Total estimated loot value: '..coin(m.total),1,1,1)
  GameTooltip:AddLine('Raw coin looted: '..coin(m.coin))
  GameTooltip:AddLine('Auction value after AH cut: '..coin(m.ah))
+ if m.cachedItems and m.cachedItems>0 then
+  GameTooltip:AddLine('Latest scan value: '..coin(m.freshAH or 0),.65,.75,.73)
+  GameTooltip:AddLine('Last known price value: '..coin(m.cachedAH or 0)..' ('..m.cachedItems..' items)',1,.78,.4,true)
+ end
  GameTooltip:AddLine('Vendor value: '..coin(m.vendor))
  GameTooltip:AddLine(string.format('%d items | %d:%02d elapsed',m.items,math.floor(m.elapsed/60),math.floor(m.elapsed%60)),.65,.75,.73)
  if m.at then GameTooltip:AddLine('AH scan: '..date('%m/%d %H:%M',m.at),.65,.75,.73)
@@ -132,7 +140,7 @@ local function tooltip(self)
  if r.farm.partial then GameTooltip:AddLine('Some event data unavailable; totals may be incomplete.',1,.5,.2,true) end
  GameTooltip:AddLine('Looted coin: '..coin(r.farm.coin))
  GameTooltip:AddLine('Estimated value/hr: '..coin(r.gph),1,.82,.3)
- for _,l in ipairs(r.loot) do GameTooltip:AddLine(l.quantity..' x '..l.name..' | '..coin(l.value)..' ('..l.source..')'..(r.farm.kills>0 and string.format(' | %.2f units/100 kills',100*l.quantity/r.farm.kills) or ''),.8,.8,.8,true) end
+ for _,l in ipairs(r.loot) do GameTooltip:AddLine(l.quantity..' x '..l.name..' | '..coin(l.value)..' ('..l.source..(l.source=='AH cached' and l.priceAt and ' '..date('%m/%d %H:%M',l.priceAt) or '')..')'..(r.farm.kills>0 and string.format(' | %.2f units/100 kills',100*l.quantity/r.farm.kills) or ''),.8,.8,.8,true) end
  GameTooltip:AddLine('Left click: navigate | Right click: delete',.5,1,.5);GameTooltip:Show()
 end
 StaticPopupDialogs.SMARTFARMGOLD_DELETE={text='Delete this recorded farm permanently?',button1=YES,button2=NO,OnAccept=function(_,id)

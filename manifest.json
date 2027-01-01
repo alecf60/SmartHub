@@ -43,9 +43,9 @@
     "migration_only": true
   },
   "SmartFarmGold": {
-    "version": "3.2.0",
-    "path": "releases/SmartFarmGold-3.2.0.zip",
-    "sha256": "a038d52bcd3bf8a349947d7ea6ef27606468bf16ff60977bd396fc753d06d0a0",
+    "version": "3.2.1",
+    "path": "releases/SmartFarmGold-3.2.1.zip",
+    "sha256": "20bd791db9b316cdfeee674faae96d868c915bb649fe53e8253abea4269377b0",
     "icon": {
       "path": "icons/SmartFarmGold.png",
       "sha256": "79a4256daf0f5ad9275919539f5202400179ac431c5f417fa20c1f4fd4b85bc9"
