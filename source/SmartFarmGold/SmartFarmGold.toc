@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: SmartFarmGold
 ## Notes: Personal farming ledger and live auction prices
-## Version: 3.1.0
+## Version: 3.1.1
 ## OptionalDeps: SmartFarm
 ## SavedVariables: SmartFarmGoldDB, SmartFarmGoldSaleDB
 Core.lua

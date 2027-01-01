@@ -15,7 +15,7 @@ function S.init()
   local old=SmartFarmGoldDB or SmartFarmDB
   local source=type(old)=='table' and old.characters and old.characters[key]
   local pos=source and source.position
-  t[key]={farms={},nextID=1,position=pos and {x=pos.x,y=pos.y,w=pos.w,h=pos.h} or nil,shown=source and source.shown}
+  t[key]={farms={},nextID=1,position=pos and {x=pos.x+pos.w+16,y=pos.y,w=pos.w,h=pos.h} or nil,shown=source and source.shown}
  end
  S.db=t[key];return S.db
 end
@@ -35,15 +35,100 @@ function S.model(l,m)
  if d>=0 then return (45+5*l)*(1+.05*math.min(4,d)) end
  return (45+5*m)*math.max(0,1+d/S.zd(l))
 end
-function S.goal(level)
- -- User's 40k/h example anchored at 44; adjustable per-character.
- return (S.db and S.db.goal44 or 40000)*(45+5*level)/265
+-- User-approved base benchmarks (non-rested XP/hour).
+local benchmarkRows={
+ {40,20000,28000,37000,50000},
+ {44,20000,30000,40000,55000},
+ {48,22000,32000,43000,60000},
+ {50,23000,34000,45000,65000},
+ {55,25000,36000,48000,70000},
+ {59,26000,39000,51000,75000},
+}
+function S.baseBenchmarks(level)
+ local lo,hi=benchmarkRows[1],benchmarkRows[1]
+ for i=2,#benchmarkRows do
+  hi=benchmarkRows[i]
+  if level<=hi[1] then break end
+  lo=hi
+ end
+ if level<=40 then
+  lo=benchmarkRows[1];hi=lo
+ elseif level>=59 then
+  lo=benchmarkRows[#benchmarkRows];hi=lo
+ end
+ local t=hi[1]~=lo[1] and (level-lo[1])/(hi[1]-lo[1]) or 0
+ local scale=level<40 and (45+5*math.max(1,level))/245 or 1
+ local b={}
+ for i,key in ipairs({'poor','decent','good','excellent'}) do
+  b[key]=math.floor((lo[i+1]+(hi[i+1]-lo[i+1])*t)*scale+.5)
+ end
+ return b
+end
+-- Keep distinct solo, group, raid and dungeon performance profiles.
+function S.farmContext(a)
+ if a and a.mode then return a.mode end
+ local counts,best,name={},0,'solo'
+ for _,m in pairs(a and a.mobs or {}) do
+  local mode=m.mode or m.context or 'solo'
+  counts[mode]=(counts[mode] or 0)+m.count
+ end
+ for mode,n in pairs(counts) do
+  if n>best or (n==best and mode<name) then best,name=n,mode end
+ end
+ return name
+end
+local function savedRatio(a,level,mode)
+ if a.seconds<600 or a.kills<20 or S.farmContext(a)~=mode then return end
+ local xp,expected,known,near,total=0,0,0,0,0
+ for _,m in pairs(a.mobs) do
+  total=total+m.count
+  if math.abs(m.playerLevel-level)<=8 then near=near+m.count end
+  known=known+m.known;xp=xp+m.base
+  expected=expected+m.count*S.baseBenchmarks(m.playerLevel).good
+ end
+ if total==0 or known/total<.9 or near/total<.9 or xp<=0 then return end
+ -- Normalize the observed run to the benchmark at its recorded level,
+ -- not the currently projected yield of an old (possibly grey) farm.
+ local originalGoal=expected/total
+ return xp*3600/a.seconds/originalGoal
+end
+function S.benchmarks(level,mode)
+ local b=S.baseBenchmarks(level)
+ mode=mode or 'solo'
+ local ratios={}
+ local farms=S.db and S.db.farms or {}
+ -- Latest 12 qualifying saved farms; current session never moves its own target.
+ for i=#farms,1,-1 do
+  local ratio=savedRatio(farms[i],level,mode)
+  if ratio then ratios[#ratios+1]=ratio;if #ratios==12 then break end end
+ end
+ local count=#ratios
+ local factor=1
+ if count>=3 then
+  table.sort(ratios)
+  local mid=ratios[math.ceil(count*.75)]
+  -- Shrink toward the default and bound how far a noisy sample can move it.
+  local weight=math.min(.75,count/(count+5))
+  factor=math.max(.8,math.min(1.35,1+(mid-1)*weight))
+ end
+ local override=S.db and S.db.benchmarkScale or 1
+ for k,v in pairs(b) do b[k]=math.floor(v*factor*override+.5) end
+ b.factor=factor;b.samples=count;b.mode=mode
+ return b
+end
+function S.goal(level,mode) return S.benchmarks(level,mode).good end
+function S.tier(rate,b)
+ if rate>=b.excellent then return 'excellent'
+ elseif rate>=b.good then return 'good'
+ elseif rate>=b.decent then return 'decent'
+ elseif rate<=b.poor then return 'poor'
+ else return 'below' end
 end
 function S.record(a,k,xp,bonus,known)
  local level=k.playerLevel or 1
  local mob=k.name or 'Unknown creature'
- local id=table.concat({k.id or mob,k.level or '?',level,k.zone or a.zone,k.context or 'solo'},'|')
- local v=a.mobs[id] or {name=mob,level=k.level,playerLevel=level,zone=k.zone or a.zone,context=k.context,count=0,xp=0,base=0,known=0,x=k.x,y=k.y,map=k.map}
+ local id=table.concat({k.id or mob,k.level or '?',level,k.zone or a.zone,k.context or 'solo',k.mode or k.context or 'solo'},'|')
+ local v=a.mobs[id] or {name=mob,level=k.level,playerLevel=level,zone=k.zone or a.zone,context=k.context,mode=k.mode,count=0,xp=0,base=0,known=0,x=k.x,y=k.y,map=k.map}
  v.count=v.count+1;v.xp=v.xp+xp;v.base=v.base+math.max(0,xp-(bonus or 0));v.known=v.known+(known and 1 or 0)
  a.mobs[id]=v;a.kills=a.kills+1;a.xp=a.xp+xp
 end
@@ -67,7 +152,7 @@ function S.rank(level)
   local totals={}
   for _,m in pairs(a.mobs) do totals[m.name]=(totals[m.name] or 0)+m.count end
   for n,c in pairs(totals) do if c>count or (c==count and n<name) then name,count=n,c end end
-  r[#r+1]={farm=a,name=name,seconds=seconds,kph=a.kills*3600/math.max(1,seconds),rate=base,measured=measured,coverage=coverage,live=live}
+  r[#r+1]={farm=a,name=name,seconds=seconds,kph=a.kills*3600/math.max(1,seconds),rate=base,measured=measured,coverage=coverage,live=live,mode=S.farmContext(a)}
  end
  for _,a in ipairs(S.db.farms) do add(a,false) end
  local a=S.active();if a and a.kills>0 then add(a,true) end
@@ -78,4 +163,30 @@ function S.eta(rate,left,rest)
  if rate<=0 then return end
  -- Rested XP pool is bonus XP; each bonus point replaces one base XP point while rested.
  return 3600*math.max(0,left-math.min(rest or 0,left/2))/rate
+end
+
+function S.forecast(level,ranked,mode)
+ if level>=60 then return nil,'max level' end
+ local active=S.active()
+ if active then
+  local rate,coverage=S.project(active,level,S.elapsed())
+  if active.kills==0 or rate<=0 then return nil,'waiting for kills' end
+  return rate,active.paused and 'paused farm' or 'current farm',coverage
+ end
+ -- Prefer reliable saved farms in the player's current play context.
+ local fallback
+ for _,r in ipairs(ranked or S.rank(level)) do
+  if not r.live and r.rate>0 and r.coverage>=.8 and r.seconds>=60 and r.farm.kills>=5 then
+   fallback=fallback or r
+   if r.mode==mode then return r.rate,'best saved '..mode,r.coverage end
+  end
+ end
+ if fallback then return fallback.rate,'best saved '..fallback.mode,fallback.coverage end
+ return nil,'no reliable farm'
+end
+function S.remaining()
+ local max=S.safe(UnitXPMax,'player');local current=S.safe(UnitXP,'player')
+ if not S.num(max) or not S.num(current) or max<=0 then return end
+ local rest=S.safe(GetXPExhaustion)
+ return math.max(0,max-current),S.num(rest) and rest or 0
 end

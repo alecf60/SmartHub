@@ -138,10 +138,15 @@ local grip=CreateFrame('Button',nil,f);grip:SetSize(18,18);grip:SetPoint('BOTTOM
 grip:SetScript('OnMouseDown',function() f:StartSizing('BOTTOMRIGHT') end);grip:SetScript('OnMouseUp',function() f:StopMovingOrSizing();save() end)
 f:SetScript('OnSizeChanged',function() SF.refresh() end)
 f:SetScript('OnShow',function() if SF.db then SF.db.shown=true;SF.refresh() end end)
-f.CloseButton:SetScript('OnClick',function() if SF.db then SF.db.shown=false end;f:Hide() end)
+f.CloseButton:SetScript('OnClick',function() save();if SF.db then SF.db.shown=false end;f:Hide() end)
 local itemEvents=CreateFrame('Frame');itemEvents:RegisterEvent('GET_ITEM_INFO_RECEIVED');itemEvents:SetScript('OnEvent',function() SF.refresh() end)
 local tick=0;f:SetScript('OnUpdate',function(_,dt) tick=tick+dt;if tick>=1 then tick=0;if SF.db then statusText() end end end)
-SLASH_SMARTFARMGOLD1='/sfg';SLASH_SMARTFARMGOLD2='/sf';SlashCmdList.SMARTFARMGOLD=function() f:Show() end
+SLASH_SMARTFARMGOLD1='/sfg';SlashCmdList.SMARTFARMGOLD=function() f:Show() end
+SLASH_SMARTFARMBOTH1='/sf'
+SlashCmdList.SMARTFARMBOTH=function()
+ if SmartFarmGoldWindow then SmartFarmGoldWindow:Show() end
+ if SmartFarmExpWindow then SmartFarmExpWindow:Show() end
+end
 local login=CreateFrame('Frame');login:RegisterEvent('PLAYER_LOGIN');login:SetScript('OnEvent',function()
  if not SF.init() then return end
  SF.restoreDraft()

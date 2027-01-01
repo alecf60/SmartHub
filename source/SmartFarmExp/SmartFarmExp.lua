@@ -29,7 +29,7 @@ f.CloseButton=CreateFrame('Button',nil,head);f.CloseButton:SetSize(25,25);f.Clos
 local closeBG=fill(f.CloseButton,'BACKGROUND',P.head);local closeText=font(f.CloseButton,16,P.muted);closeText:SetPoint('CENTER');closeText:SetText('×')
 f.CloseButton:SetScript('OnEnter',function() closeBG:SetColorTexture(unpack(P.danger));closeText:SetTextColor(unpack(P.text)) end)
 f.CloseButton:SetScript('OnLeave',function() closeBG:SetColorTexture(unpack(P.head));closeText:SetTextColor(unpack(P.muted)) end)
-f:SetSize(420,360);f:SetPoint('CENTER',UIParent,'CENTER',0,100);f:SetMovable(true);f:SetClampedToScreen(true);f:EnableMouse(true);f:RegisterForDrag('LeftButton')
+f:SetSize(420,360);f:SetPoint('CENTER',UIParent,'CENTER',436,100);f:SetMovable(true);f:SetClampedToScreen(true);f:EnableMouse(true);f:RegisterForDrag('LeftButton')
 head:EnableMouse(true);head:RegisterForDrag('LeftButton')
 f:SetResizable(true);if f.SetResizeBounds then f:SetResizeBounds(300,240,760,700) end
 local function save()
@@ -53,10 +53,12 @@ local track=button('Start Tracking',128,function() S.toggle() end);track:SetPoin
 local pause=button('Pause Tracking',120,function() S.pauseToggle() end);pause:SetPoint('LEFT',track,'RIGHT',5,0)
 local reset=button('Reset Tracking',128,function() S.reset() end);reset:SetPoint('LEFT',pause,'RIGHT',5,0)
 local status=font(f,11,P.muted);status:SetPoint('TOPLEFT',13,-93);status:SetPoint('RIGHT',-13,0);status:SetJustifyH('LEFT');status:SetWordWrap(false)
-local heading=CreateFrame('Frame',nil,f);heading:SetPoint('TOPLEFT',12,-116);heading:SetPoint('TOPRIGHT',-12,-116);heading:SetHeight(24);fill(heading,'BACKGROUND',P.head)
+local etaLabel=font(f,12,P.muted);etaLabel:SetPoint('TOPLEFT',13,-111);etaLabel:SetText('Time to level:')
+local etaValue=font(f,14,P.accent);etaValue:SetPoint('TOPLEFT',etaLabel,'TOPRIGHT',7,1);etaValue:SetPoint('TOPRIGHT',f,'TOPRIGHT',-13,-110);etaValue:SetJustifyH('LEFT');etaValue:SetWordWrap(false);etaValue:SetText('--')
+local heading=CreateFrame('Frame',nil,f);heading:SetPoint('TOPLEFT',12,-135);heading:SetPoint('TOPRIGHT',-12,-135);heading:SetHeight(24);fill(heading,'BACKGROUND',P.head)
 local col1=font(heading,10,P.muted);col1:SetPoint('LEFT',10,0);col1:SetText('RECORDED FARM')
 local col2=font(heading,10,P.gold);col2:SetPoint('RIGHT',10,0);col2:SetText('XP / HOUR')
-local scroll=CreateFrame('ScrollFrame',nil,f);scroll:SetPoint('TOPLEFT',12,-143);scroll:SetPoint('BOTTOMRIGHT',-22,26);scroll:EnableMouseWheel(true)
+local scroll=CreateFrame('ScrollFrame',nil,f);scroll:SetPoint('TOPLEFT',12,-162);scroll:SetPoint('BOTTOMRIGHT',-22,26);scroll:EnableMouseWheel(true)
 local rail=CreateFrame('Frame',nil,f);rail:SetPoint('TOPLEFT',scroll,'TOPRIGHT',4,0);rail:SetPoint('BOTTOMRIGHT',scroll,'BOTTOMRIGHT',10,0);fill(rail,'BACKGROUND',P.head)
 local thumb=rail:CreateTexture(nil,'ARTWORK');thumb:SetColorTexture(unpack(P.accent));thumb:SetWidth(4)
 local function syncThumb()
@@ -101,9 +103,12 @@ local function tooltip(self)
  GameTooltip:AddLine(string.format('%s | %d kills | %.0f/hr',duration(r.seconds),a.kills,r.kph))
  GameTooltip:AddLine('Actual XP: '..number(a.xp)..' | '..number(r.measured)..'/hr')
  GameTooltip:AddLine('Estimated sustained XP/hr at level '..l..': '..number(r.rate),1,.82,.3,true)
- GameTooltip:AddLine('Estimated time to level: '..duration(S.eta(r.rate,math.max(0,UnitXPMax('player')-UnitXP('player')),GetXPExhaustion and GetXPExhaustion() or 0)))
+ local left,rest=S.remaining()
+ GameTooltip:AddLine('Estimated time to level: '..duration(left and l<60 and S.eta(r.rate,left,rest) or nil))
  GameTooltip:AddLine('Projections assume the same kill pace, group composition and XP bonuses.',.65,.75,.73,true)
- GameTooltip:AddLine('Green target: '..number(S.goal(l))..' XP/hr | red below 50%',.8,.8,.8,true)
+ local targets=S.benchmarks(l,r.mode)
+ GameTooltip:AddLine(string.format('Poor: %s | Decent: %s | Good: %s | Excellent: %s',number(targets.poor),number(targets.decent),number(targets.good),number(targets.excellent)),.8,.8,.8,true)
+ GameTooltip:AddLine(string.format('%s profile | %d qualifying saved farms | %.0f%% of base',r.mode,targets.samples,100*targets.factor),.65,.75,.73,true)
  if r.seconds<60 or a.kills<5 then GameTooltip:AddLine('Early sample; rate still stabilizing.',1,.75,.3,true) end
  if r.coverage<1 then GameTooltip:AddLine('Incomplete XP or mob-level attribution; estimate is a lower bound.',1,.65,.3,true) end
  local mobs={};for _,m in pairs(a.mobs) do mobs[#mobs+1]=m end
@@ -131,7 +136,7 @@ local function row(i)
  b:SetScript('OnClick',function(self,click) if not self.value then return end;if click=='RightButton' and not self.value.live then StaticPopup_Show('SMARTFARMEXP_DELETE',nil,nil,self.value.farm.id) else pin(self.value.farm) end end)
  rows[i]=b;return b
 end
-local function statusText()
+local function statusText(l,ranked,currentTargets)
  local a=S.active()
  local compact=f:GetWidth()<370
  track:SetText(a and (compact and 'Stop' or 'Stop Tracking') or (compact and 'Start' or 'Start Tracking'))
@@ -139,28 +144,42 @@ local function statusText()
  reset:SetText(compact and 'Reset' or 'Reset Tracking')
  pause:SetEnabled(a~=nil);reset:SetEnabled(a~=nil)
  track.normal=a and P.danger or P.button;track.bg:SetColorTexture(unpack(track.normal));status:SetTextColor(unpack(a and P.accent or P.muted))
- local l=UnitLevel('player')
  if a then
   local elapsed=S.elapsed();local rate=a.xp*3600/math.max(1,elapsed)
-  local base=S.project(a,l,elapsed)
-  local eta=S.eta(base,math.max(0,UnitXPMax('player')-UnitXP('player')),GetXPExhaustion and GetXPExhaustion() or 0)
-  status:SetText(string.format('%s | %s | %s XP/h | ETA %s',a.paused and 'Paused' or 'Recording',duration(elapsed),number(rate),duration(eta)))
- else status:SetText(string.format('Level %d | Green target: %s XP/h',l,number(S.goal(l)))) end
+  status:SetText(string.format('%s | %s | %s XP/h',a.paused and 'Paused' or 'Recording',duration(elapsed),number(rate)))
+ elseif l>=60 then status:SetText('Level 60 | Maximum level reached')
+ else status:SetText(string.format('Level %d | Green target: %s XP/h',l,number(currentTargets.good))) end
+ local rate,source,coverage=S.forecast(l,ranked,S.context())
+ local left,rest=S.remaining()
+ if l>=60 then etaValue:SetText('Max level')
+ elseif rate and left then
+  local estimate=duration(S.eta(rate,left,rest))
+  local note=source:gsub('instance%-','dungeon ')
+  if compact then note=a and (a.paused and 'paused' or 'current') or 'best saved' end
+  etaValue:SetText((coverage<.8 and '~' or '')..estimate..' | '..note)
+ elseif source=='waiting for kills' then etaValue:SetText('-- | waiting for kills')
+ else etaValue:SetText('-- | no reliable farm') end
 end
 function S.refresh()
  if not S.db then return end
- statusText();local level=UnitLevel('player');local ranked=S.rank(level);local w=math.max(1,f:GetWidth()-34);sub:SetShown(f:GetWidth()>=405)
+ local level=UnitLevel('player');local ranked=S.rank(level);local currentMode=S.context()
+ local benchmarks={[currentMode]=S.benchmarks(level,currentMode)}
+ statusText(level,ranked,benchmarks[currentMode])
+ local w=math.max(1,f:GetWidth()-34);sub:SetShown(f:GetWidth()>=405)
  local bw=math.floor((f:GetWidth()-34)/3);track:SetWidth(bw);pause:SetWidth(bw);reset:SetWidth(bw)
  content:SetWidth(w);content:SetHeight(math.max(1,#ranked*50))
  for i,r in ipairs(ranked) do
   local b=row(i);b.value=r;b:ClearAllPoints();b:SetPoint('TOPLEFT',0,-(i-1)*50);b:SetWidth(w)
   b.name:SetWidth(math.max(1,w-165));b.detail:SetWidth(math.max(1,w-52));b.name:SetText((r.live and '• ' or i..'. ')..r.name);b.detail:SetText(r.farm.zone..' | '..number(r.kph)..' kills/h')
-  local goal=S.goal(level)
+  local targets=benchmarks[r.mode];if not targets then targets=S.benchmarks(level,r.mode);benchmarks[r.mode]=targets end
+  local tier=S.tier(r.rate,targets)
   local early=r.seconds<60 or r.farm.kills<5
   local color=early or r.coverage<.8
-  if color then b.normal=i%2==0 and P.alt or P.row;b.rate:SetTextColor(unpack(P.muted))
-  elseif r.rate>=goal then b.normal={.09,.25,.17,.96};b.rate:SetTextColor(.5,1,.69,1)
-  elseif r.rate<=goal*.5 then b.normal={.32,.12,.14,.96};b.rate:SetTextColor(1,.48,.48,1)
+  if color or level>=60 then b.normal=i%2==0 and P.alt or P.row;b.rate:SetTextColor(unpack(P.muted))
+  elseif tier=='excellent' then b.normal={.09,.35,.22,.96};b.rate:SetTextColor(.7,1,.78,1)
+  elseif tier=='good' then b.normal={.09,.25,.17,.96};b.rate:SetTextColor(.5,1,.69,1)
+  elseif tier=='poor' then b.normal={.32,.12,.14,.96};b.rate:SetTextColor(1,.48,.48,1)
+  elseif tier=='below' then b.normal={.29,.19,.11,.96};b.rate:SetTextColor(1,.65,.39,1)
   else b.normal={.27,.23,.12,.96};b.rate:SetTextColor(1,.82,.43,1) end
   b.bg:SetColorTexture(unpack(b.normal));b.rate:SetText((r.coverage<.8 and '~' or '')..number(r.rate)..'/hr');b.icon:SetTexture(136243);b:Show()
  end
@@ -171,13 +190,20 @@ local grip=CreateFrame('Button',nil,f);grip:SetSize(18,18);grip:SetPoint('BOTTOM
 grip:SetScript('OnMouseDown',function() f:StartSizing('BOTTOMRIGHT') end);grip:SetScript('OnMouseUp',function() f:StopMovingOrSizing();save() end)
 f:SetScript('OnSizeChanged',function() S.refresh() end)
 f:SetScript('OnShow',function() if S.db then S.db.shown=true;S.refresh() end end)
-f.CloseButton:SetScript('OnClick',function() if S.db then S.db.shown=false end;f:Hide() end)
+f.CloseButton:SetScript('OnClick',function() save();if S.db then S.db.shown=false end;f:Hide() end)
 
 local tick=0;f:SetScript('OnUpdate',function(_,dt) tick=tick+dt;if tick>=1 then tick=0;if S.db then S.refresh() end end end)
 SLASH_SMARTFARMEXP1='/sfe';SlashCmdList.SMARTFARMEXP=function(msg)
  local goal=tonumber(msg and msg:match('^goal%s+(%d+)$'))
- if goal and goal>0 and S.db then S.db.goal44=goal;S.refresh() end
+ if goal and goal>0 and S.db then S.db.benchmarkScale=goal/40000;S.refresh()
+ elseif msg=='goal reset' and S.db then S.db.benchmarkScale=nil;S.refresh() end
  f:Show()
+end
+-- Both addons register the same dispatcher so load order never matters.
+SLASH_SMARTFARMBOTH1='/sf'
+SlashCmdList.SMARTFARMBOTH=function()
+ if SmartFarmGoldWindow then SmartFarmGoldWindow:Show() end
+ if SmartFarmExpWindow then SmartFarmExpWindow:Show() end
 end
 local login=CreateFrame('Frame');login:RegisterEvent('PLAYER_LOGIN');login:SetScript('OnEvent',function()
  if not S.init() then return end

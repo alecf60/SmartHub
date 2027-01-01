@@ -8,6 +8,11 @@ local function context()
  if S.safe(IsInGroup) then return 'group' end
  return 'solo'
 end
+function S.context()
+ local c=context()
+ if S.safe(IsInInstance) then return 'instance-'..c end
+ return c
+end
 local function location()
  local map=S.safe(C_Map and C_Map.GetBestMapForUnit,'player') or 0
  local p=map>0 and S.safe(C_Map.GetPlayerMapPosition,map,'player')
@@ -19,7 +24,7 @@ local function location()
  return map,nil,nil,zone
 end
 local function stamp(k)
- k.map,k.x,k.y,k.zone=location();k.playerLevel=S.safe(UnitLevel,'player') or 1;k.context=context();k.at=GetTime()
+ k.map,k.x,k.y,k.zone=location();k.playerLevel=S.safe(UnitLevel,'player') or 1;k.context=context();k.mode=S.context();k.at=GetTime()
  return k
 end
 local function capture(unit)
@@ -155,7 +160,6 @@ f:SetScript('OnEvent',function(_,e,...)
  if not active then return end
  if e=='PLAYER_LOGOUT' then pause('Previous session');return end
  if e=='PLAYER_DEAD' then pause('Dead');return end
- if e=='PLAYER_FLAGS_CHANGED' and S.safe(UnitIsAFK,'player') then pause('AFK');return end
  if not active.since then return end
  if e=='PLAYER_TARGET_CHANGED' then capture('target')
  elseif e=='UPDATE_MOUSEOVER_UNIT' then capture('mouseover')
@@ -163,12 +167,12 @@ f:SetScript('OnEvent',function(_,e,...)
  elseif e=='PARTY_KILL' then kill(...)
  elseif e=='CHAT_MSG_COMBAT_XP_GAIN' then xpEvent(...) end
 end)
-for _,e in ipairs({'PLAYER_LEVEL_UP','PLAYER_XP_UPDATE','UPDATE_EXHAUSTION','PLAYER_LOGOUT','PLAYER_DEAD','PLAYER_FLAGS_CHANGED','PLAYER_TARGET_CHANGED','UPDATE_MOUSEOVER_UNIT','NAME_PLATE_UNIT_ADDED','PARTY_KILL','CHAT_MSG_COMBAT_XP_GAIN'}) do pcall(f.RegisterEvent,f,e) end
+for _,e in ipairs({'PLAYER_LEVEL_UP','PLAYER_XP_UPDATE','UPDATE_EXHAUSTION','PLAYER_LOGOUT','PLAYER_DEAD','PLAYER_TARGET_CHANGED','UPDATE_MOUSEOVER_UNIT','NAME_PLATE_UNIT_ADDED','PARTY_KILL','CHAT_MSG_COMBAT_XP_GAIN'}) do pcall(f.RegisterEvent,f,e) end
 local tick,lastTargets=0,0
 f:SetScript('OnUpdate',function(_,dt)
  if not active or not active.since then return end
  tick=tick+dt;if tick<.25 then return end;tick=0
- if S.safe(UnitIsDeadOrGhost,'player') or S.safe(UnitIsAFK,'player') then pause('Dead / AFK');return end
+ if S.safe(UnitIsDeadOrGhost,'player') then pause('Dead');return end
  flush(false)
  local now=GetTime();if now-lastTargets>=1 then lastTargets=now;targets() end;for g,v in pairs(cache) do if now-v.at>60 then cache[g]=nil end end
  for g,t in pairs(seen) do if now-t>60 then seen[g]=nil end end
