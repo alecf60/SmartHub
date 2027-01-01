@@ -21,6 +21,56 @@ function SF.elapsed()
  if not active then return 0 end
  return (active.elapsed or 0)+(active.runningSince and math.max(0,GetTime()-active.runningSince) or 0)
 end
+-- Casual loot meter has its own persisted accumulator and timer. It never
+-- creates a farm record, collects mob/location data, or gates AH scanning.
+function SF.casual() return SF.db and SF.db.casual or nil end
+function SF.casualElapsed()
+ local c=SF.casual()
+ if not c then return 0 end
+ return (c.elapsed or 0)+(c.runningSince and math.max(0,GetTime()-c.runningSince) or 0)
+end
+local function pauseCasual(c)
+ if not c or not c.runningSince then return end
+ c.elapsed=SF.casualElapsed();c.runningSince=nil
+end
+local function suspendCasual()
+ local c=SF.casual()
+ if c and c.runningSince then pauseCasual(c);c.resumeAfterFarm=true end
+end
+local function resumeCasualAfterFarm()
+ local c=SF.casual()
+ if c and c.resumeAfterFarm then c.resumeAfterFarm=nil;c.runningSince=GetTime() end
+end
+function SF.casualToggle()
+ if not SF.db or active then return end
+ local c=SF.casual()
+ if not c then
+  c={elapsed=0,coin=0,items={},valueRevision=0};SF.db.casual=c
+ end
+ if c.runningSince then pauseCasual(c)
+ else c.runningSince=GetTime();c.resumeAfterFarm=nil;c.resumeOnLogin=nil end
+ update()
+end
+function SF.casualReset()
+ if not SF.db or active then return end
+ local c=SF.casual();if not c then return end
+ local running=c.runningSince~=nil
+ SF.db.casual={elapsed=0,coin=0,items={},valueRevision=0,runningSince=running and GetTime() or nil}
+ SF.invalidateLiveValues();update()
+end
+local casualRestored=false
+local function restoreCasual()
+ if casualRestored then return end;casualRestored=true
+ local c=SF.casual();if not c then return end
+ local wasRunning=c.resumeOnLogin or c.runningSince~=nil
+ c.runningSince=nil;c.resumeOnLogin=nil
+ c.items=c.items or {};c.coin=c.coin or 0;c.valueRevision=c.valueRevision or 0;c.elapsed=c.elapsed or 0
+ if SF.db.draft then
+  if wasRunning then c.resumeAfterFarm=true end
+ elseif wasRunning or c.resumeAfterFarm then
+  c.resumeAfterFarm=nil;c.runningSince=GetTime()
+ end
+end
 local function context()
  -- Group and instance recording are supported.
 end
@@ -43,7 +93,9 @@ local function reconcile()
  checkpoint()
 end
 function SF.restoreDraft()
- if active or not SF.db or type(SF.db.draft)~='table' then return end
+ if active or not SF.db then return end
+ restoreCasual()
+ if type(SF.db.draft)~='table' then return end
  active=SF.db.draft;active.runningSince=nil;active.seen=active.seen or {};active.names=active.names or {};active.valueRevision=active.valueRevision or 0
  active.interrupted=true;active.paused='previous session'
  reconcile();report('Previous recording restored. Stop Tracking to save it.')
@@ -97,19 +149,19 @@ local function parse(fmt,msg)
  local values={};for i,v in ipairs(captures) do values[slots[i]]=v end
  return values[1],tonumber(values[2]) or 1
 end
-local function loot(msg)
- if not active then return end
- if not SF.str(msg) then active.lootUnparsed=true;return end
+local function loot(session,msg)
+ if not session then return end
+ if not SF.str(msg) then session.lootUnparsed=true;return end
  local link,qty=parse(LOOT_ITEM_SELF_MULTIPLE,msg)
  if not link then link,qty=parse(LOOT_ITEM_SELF,msg) end
  if not link then return end
  local id=link:match('item:(%d+)');if not id or not SF.num(qty) or qty<1 then return end
- active.items[id]=(active.items[id] or 0)+qty
- active.valueRevision=(active.valueRevision or 0)+1
+ session.items[id]=(session.items[id] or 0)+qty
+ session.valueRevision=(session.valueRevision or 0)+1
 end
-local function money(msg)
- if not active then return end
- if not SF.str(msg) then active.moneyUnparsed=true;return end
+local function money(session,msg)
+ if not session then return end
+ if not SF.str(msg) then session.moneyUnparsed=true;return end
  local value=parse(YOU_LOOT_MONEY,msg)
  if not value then value=parse(LOOT_MONEY_SPLIT,msg) end
  if not value then return end
@@ -125,7 +177,7 @@ local function money(msg)
   local c=tonumber(lower:match('(%d+)%s*c')) or 0
   total=g*10000+s*100+c
  end
- if total>0 then active.coin=active.coin+total else active.moneyUnparsed=true end
+ if total>0 then session.coin=session.coin+total else session.moneyUnparsed=true end
 end
 function SF.active() return active end
 function SF.toggle()
@@ -144,27 +196,37 @@ function SF.toggle()
    local farm=SF.finish(a,elapsed,SF.db)
    if farm then report('Farm saved. '..a.kills..' observed kills in '..math.floor(elapsed/60)..' min.'..(a.hidden and ' Some kill events were hidden.' or '')..(a.moneyUnparsed and ' Some coin messages unreadable.' or '')) else report('No recorded farming activity; discarded.') end
   end
-  update();return
+  resumeCasualAfterFarm();update();return
  end
  if SF.scanning and SF.scanning() then report('Finish the auction scan first.');return end
  if not SF.db then return end
  local map,x,y,zone=location();if not map then report('Current map coordinates unavailable.');return end
 
+ suspendCasual()
  active={map=map,x=x,y=y,zone=zone,start=GetTime(),elapsed=0,runningSince=GetTime(),kills=0,coin=0,items={},valueRevision=0,mobs={},seen={},names={}};checkpoint()
  cacheTarget('target');report('Tracking started. Stop after at least 15 minutes.');update()
 end
 f:SetScript('OnEvent',function(_,event,...)
- if not active then return end
  if event=='PLAYER_LOGOUT' then
-  active.elapsed=SF.elapsed();active.runningSince=nil;checkpoint();return
+  if active then active.elapsed=SF.elapsed();active.runningSince=nil;checkpoint() end
+  local c=SF.casual()
+  if c and c.runningSince then pauseCasual(c);c.resumeOnLogin=true end
+  return
  end
- reconcile()
- if active.paused then return end
- if event=='PARTY_KILL' then kill(...)
- elseif event=='CHAT_MSG_LOOT' then loot(...)
- elseif event=='CHAT_MSG_MONEY' then money(...)
- elseif event=='PLAYER_TARGET_CHANGED' then cacheTarget('target')
- elseif event=='UPDATE_MOUSEOVER_UNIT' then cacheTarget('mouseover') end
+ if active then
+  reconcile()
+  if active.paused then return end
+  if event=='PARTY_KILL' then kill(...)
+  elseif event=='CHAT_MSG_LOOT' then loot(active,...)
+  elseif event=='CHAT_MSG_MONEY' then money(active,...)
+  elseif event=='PLAYER_TARGET_CHANGED' then cacheTarget('target')
+  elseif event=='UPDATE_MOUSEOVER_UNIT' then cacheTarget('mouseover') end
+ else
+  local c=SF.casual()
+  if not c or not c.runningSince then return end
+  if event=='CHAT_MSG_LOOT' then loot(c,...)
+  elseif event=='CHAT_MSG_MONEY' then money(c,...) end
+ end
 end)
 for _,e in ipairs({'PARTY_KILL','CHAT_MSG_LOOT','CHAT_MSG_MONEY','PLAYER_TARGET_CHANGED','UPDATE_MOUSEOVER_UNIT','ZONE_CHANGED_NEW_AREA','GROUP_ROSTER_UPDATE','PLAYER_LOGOUT'}) do pcall(f.RegisterEvent,f,e) end
 

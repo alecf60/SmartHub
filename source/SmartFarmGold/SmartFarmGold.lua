@@ -52,7 +52,7 @@ end
 local track=button('Start Tracking',128,function() SF.toggle() end);track:SetPoint('TOPLEFT',12,-52)
 local scan=button('Scan AH',105,function() SF.startScan() end);scan:SetPoint('LEFT',track,'RIGHT',5,0)
 local status=font(f,11,P.muted);status:SetPoint('TOPLEFT',13,-93);status:SetPoint('RIGHT',-13,0);status:SetJustifyH('LEFT');status:SetWordWrap(false)
-local livePanel=CreateFrame('Frame',nil,f);livePanel:SetPoint('TOPLEFT',12,-108);livePanel:SetPoint('TOPRIGHT',-12,-108);livePanel:SetHeight(24);livePanel:EnableMouse(true);fill(livePanel,'BACKGROUND',P.head)
+local livePanel=CreateFrame('Button',nil,f);livePanel:SetPoint('TOPLEFT',12,-108);livePanel:SetPoint('TOPRIGHT',-12,-108);livePanel:SetHeight(24);livePanel:EnableMouse(true);livePanel:RegisterForClicks('LeftButtonUp','RightButtonUp');local liveBG=fill(livePanel,'BACKGROUND',P.head)
 local liveLabel=font(livePanel,11,P.muted);liveLabel:SetPoint('LEFT',8,0);liveLabel:SetText('Gold / hour')
 local liveValue=font(livePanel,15,P.gold);liveValue:SetPoint('RIGHT',-8,0);liveValue:SetText('--')
 local heading=CreateFrame('Frame',nil,f);heading:SetPoint('TOPLEFT',12,-136);heading:SetPoint('TOPRIGHT',-12,-136);heading:SetHeight(24);fill(heading,'BACKGROUND',P.head)
@@ -78,25 +78,43 @@ local rows={}
 local function coin(v)
  v=math.max(0,math.floor(v+.5));return string.format('%dg %02ds %02dc',math.floor(v/10000),math.floor(v/100)%100,v%100)
 end
-local lastMeter,meterActive
+local lastMeter,meterMode
 local function meterText()
  local a=SF.active()
+ local c=SF.casual and SF.casual()
  local last=SF.db.lastLiveSession
- local m
- if a then m=SF.liveStats(a,SF.elapsed(),SF.market())
- elseif last then m=SF.liveStats(last,last.elapsed,SF.market())
- else m=SF.db.lastLive end
- meterActive=a~=nil;lastMeter=m
- local title=a and (a.paused and 'Paused gold / hour' or 'Live gold / hour') or (m and 'Last gold / hour' or 'Gold / hour')
- liveLabel:SetText(title)
+ local m,title
+ if a then
+  meterMode='farm';m=SF.liveStats(a,SF.elapsed(),SF.market())
+  title=a.paused and 'Paused gold / hour' or 'Live gold / hour'
+ elseif c then
+  meterMode='casual';m=SF.liveStats(c,SF.casualElapsed(),SF.market())
+  title=c.runningSince and 'Casual gold / hour' or 'Casual paused / hr'
+ elseif last then
+  meterMode='last';m=SF.liveStats(last,last.elapsed,SF.market());title='Last gold / hour'
+ elseif SF.db.lastLive then
+  meterMode='last';m=SF.db.lastLive;title='Last gold / hour'
+ else
+  meterMode='idle';title='Start casual meter'
+ end
+ lastMeter=m;liveLabel:SetText(title)
  liveValue:SetText(m and (coin(m.gph)..'/hr') or '--')
  if m and (m.pending>0 or m.partial) then liveValue:SetTextColor(1,.65,.35,1)
  else liveValue:SetTextColor(unpack(P.gold)) end
 end
 local function meterTooltip()
  GameTooltip:SetOwner(livePanel,'ANCHOR_RIGHT')
- GameTooltip:SetText(meterActive and 'Current farm' or 'Last farm')
- if not lastMeter then GameTooltip:AddLine('Start tracking to see live gold per hour.',.8,.8,.8,true);GameTooltip:Show();return end
+ local c=SF.casual and SF.casual()
+ local names={farm='Current farm',casual='Casual meter',last='Last farm',idle='Casual meter'}
+ GameTooltip:SetText(names[meterMode] or 'Gold meter')
+ if meterMode=='farm' then
+  GameTooltip:AddLine('Stop Tracking to return to the casual meter.',.65,.75,.73,true)
+ elseif meterMode=='casual' then
+  GameTooltip:AddLine(c and c.runningSince and 'Left click: pause | Right click: reset' or 'Left click: resume | Right click: reset',.5,1,.5,true)
+ else
+  GameTooltip:AddLine('Left click: start casual meter (not a recorded farm).',.5,1,.5,true)
+ end
+ if not lastMeter then GameTooltip:Show();return end
  local m=lastMeter
  GameTooltip:AddLine('Estimated gold/hour: '..coin(m.gph),1,.82,.43)
  GameTooltip:AddLine('Total estimated loot value: '..coin(m.total),1,1,1)
@@ -113,11 +131,21 @@ local function meterTooltip()
  if m.pending>0 then GameTooltip:AddLine(m.pending..' items awaiting complete item data; estimate may change.',1,.65,.35,true) end
  if m.partial then GameTooltip:AddLine('Some loot/coin messages were unreadable.',1,.65,.35,true) end
  if m.elapsed<60 then GameTooltip:AddLine('Early sample; gold/hour can fluctuate.',1,.75,.3,true) end
+ if meterMode=='casual' then
+  local last=SF.db.lastLiveSession
+  local prior=last and SF.liveStats(last,last.elapsed,SF.market()) or SF.db.lastLive
+  if prior then GameTooltip:AddLine('Last formal farm: '..coin(prior.gph)..'/hr',.65,.75,.73,true) end
+ end
  GameTooltip:AddLine('Loot estimate only; selling items or spending gold does not change it.',.65,.75,.73,true)
  GameTooltip:Show()
 end
-livePanel:SetScript('OnEnter',meterTooltip)
-livePanel:SetScript('OnLeave',function() GameTooltip:Hide() end)
+livePanel:SetScript('OnEnter',function() if not SF.active() then liveBG:SetColorTexture(unpack(P.hover)) end;meterTooltip() end)
+livePanel:SetScript('OnLeave',function() liveBG:SetColorTexture(unpack(P.head));GameTooltip:Hide() end)
+livePanel:SetScript('OnClick',function(_,click)
+ if SF.active() or not SF.db then return end
+ if click=='RightButton' then SF.casualReset() else SF.casualToggle() end
+ meterTooltip()
+end)
 local function pin(farm)
  if not (farm.map and farm.map>0 and farm.x and farm.y) then return end
  if not (C_Map and C_Map.SetUserWaypoint and UiMapPoint and C_SuperTrack) then return end
