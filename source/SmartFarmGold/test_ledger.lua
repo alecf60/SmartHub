@@ -14,6 +14,13 @@ assert(math.abs(a.gph-(20000+40*950)*3600/2700)<.001)
 assert(b.gph>a.gph)
 s.x=.5;assert(SF.finish(s,900,db) and #db.farms==2)
 print('15-minute cutoff, farm merge, start coordinates, repricing passed')
+for _,minutes in ipairs({0,5,10,15,30}) do
+ local d={farms={},nextID=1,minimumFarmMinutes=minutes}
+ assert(SF.minimumMinutes(d)==minutes)
+ if minutes>0 then assert(not SF.finish(s,minutes*60-1,d));s.interrupted=true;assert(not SF.finish(s,minutes*60-1,d));s.interrupted=nil end
+ assert(SF.finish(s,math.max(1,minutes*60),d))
+end
+
 
 assert(SF.item(5).bind==0 and SF.item(5).quality==1)
 
@@ -44,3 +51,12 @@ assert(loadfile('source/SmartFarmGold/Tracking.lua'))('SmartFarmGold',SF)
 now=4000;SF.restoreDraft();now=4100;kill(5);SF.toggle()
 assert(SF.db.farms[1].seconds==3300 and SF.db.farms[1].kills==5 and SF.db.draft==nil)
 print('Transient map, unrestricted zone crossing, group continuation, resume, logout restore and partial save passed')
+
+local market={prices={['5']={price=2000}},house='faction'}
+local cached=SF.cachedRank(db,market)
+assert(cached==SF.cachedRank(db,market))
+assert(cached~=SF.cachedRank(db,{prices={},house='faction'}))
+local last=SF.cachedRank(db,market)
+assert(SF.finish(s,900,db))
+assert(last~=SF.cachedRank(db,market))
+print('Saved Gold cache invalidates on successful price snapshot and saved farm changes')

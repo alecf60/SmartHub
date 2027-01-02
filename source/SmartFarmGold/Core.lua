@@ -17,6 +17,12 @@ local function copy(v)
  if type(v)~='table' then return v end
  local t={};for k,x in pairs(v) do t[k]=copy(x) end;return t
 end
+function SF.minimumMinutes(db)
+ local value=db and db.minimumFarmMinutes
+ if value==0 or value==5 or value==10 or value==15 or value==30 then return value end
+ return 15
+end
+function SF.minimumSeconds(db) return SF.minimumMinutes(db)*60 end
 function SF.init()
  if type(SmartFarmGoldDB)~='table' then
   SmartFarmGoldDB=type(SmartFarmDB)=='table' and copy(SmartFarmDB) or {}
@@ -122,7 +128,7 @@ function SF.liveStats(session,elapsed,market)
   partial=session.moneyUnparsed or session.lootUnparsed or false}
 end
 function SF.finish(session,elapsed,db)
- if not session or (elapsed<900 and not session.interrupted) or elapsed<=0 or session.invalid or (session.kills==0 and not next(session.items) and session.coin==0) then return nil end
+ if not session or (elapsed<SF.minimumSeconds(db) and (db.minimumFarmMinutes~=nil or not session.interrupted)) or elapsed<=0 or session.invalid or (session.kills==0 and not next(session.items) and session.coin==0) then return nil end
  local lead,best=nil,0
  for id,v in pairs(session.mobs) do if v.count>best or (v.count==best and tostring(id)<tostring(lead)) then lead,best=id,v.count end end
  local farm
@@ -136,9 +142,10 @@ function SF.finish(session,elapsed,db)
  end
  farm.seconds=farm.seconds+elapsed;farm.sessions=farm.sessions+1;farm.kills=farm.kills+session.kills;farm.coin=farm.coin+session.coin
  farm.unknownKills=farm.unknownKills+(session.unknownKills or 0)
- farm.partial=farm.partial or elapsed<900 or session.hidden or session.moneyUnparsed or session.lootUnparsed or false
+ farm.partial=farm.partial or elapsed<SF.minimumSeconds(db) or session.hidden or session.moneyUnparsed or session.lootUnparsed or false
  for id,q in pairs(session.items) do farm.items[id]=(farm.items[id] or 0)+q end
  for id,v in pairs(session.mobs) do local m=farm.mobs[id] or {count=0,name=v.name};m.count=m.count+v.count;m.name=v.name or m.name;farm.mobs[id]=m end
+ if SF.invalidateSavedRank then SF.invalidateSavedRank() end
  return farm
 end
 function SF.rank(db,market)
@@ -148,7 +155,7 @@ function SF.rank(db,market)
   for id,q in pairs(farm.items) do
    local value,source,info,priceAt=SF.value(tonumber(id),q,market)
    total=total+value
-   loot[#loot+1]={id=tonumber(id),quantity=q,value=value,source=source,priceAt=priceAt,name=info.name or ('Item '..id)}
+   loot[#loot+1]={id=tonumber(id),quantity=q,value=value,source=source,priceAt=priceAt,name=info.name or ('Item '..id),pending=not info.name or info.vendor==nil or info.bind==nil}
    if value>topValue or (value==topValue and tonumber(id)<(top or math.huge)) then top,topValue=tonumber(id),value end
   end
   table.sort(loot,function(a,b) return a.value>b.value end)
@@ -157,4 +164,20 @@ function SF.rank(db,market)
  end
  table.sort(rows,function(a,b) if a.gph==b.gph then return a.farm.id<b.farm.id end return a.gph>b.gph end)
  return rows
+end
+
+-- Cache the archived ledger independently from the live meter.
+local savedRank
+function SF.invalidateSavedRank() savedRank=nil end
+function SF.cachedRank(db,market)
+ if not savedRank or savedRank.db~=db or savedRank.farms~=db.farms or savedRank.count~=#db.farms or savedRank.market~=market then
+  local rows=SF.rank(db,market);local pending={}
+  for _,r in ipairs(rows) do for _,item in ipairs(r.loot) do if item.pending then pending[item.id]=true end end end
+  savedRank={db=db,farms=db.farms,count=#db.farms,market=market,rows=rows,pending=pending}
+ end
+ return savedRank.rows
+end
+function SF.savedItemLoaded(id)
+ if savedRank and savedRank.pending[tonumber(id) or 0] then SF.invalidateSavedRank();return true end
+ return false
 end

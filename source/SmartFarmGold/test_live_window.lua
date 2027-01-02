@@ -15,6 +15,7 @@ function methods:GetVerticalScroll() return 0 end
 function methods:SetText(t) self.text=t end
 function methods:SetShown(v) self.shown=v end
 function methods:Hide() self.shown=false end
+function methods:IsShown() return self.shown~=false end
 function methods:Show() self.shown=true end
 local function object(name,parent)
  local o=setmetatable({scripts={},parent=parent},{__index=function(_,k) return methods[k] or noop end})
@@ -51,7 +52,7 @@ assert(label('Start casual meter') and label('--'))
 a={coin=10000,items={},kills=1,valueRevision=0};elapsed=60
 SmartFarmGoldWindow.scripts.OnUpdate(nil,1)
 local title=assert(label('Live gold / hour'));local value=assert(label('60g 00s 00c/hr'))
-assert(title.parent==value.parent and title.parent.parent==SmartFarmGoldWindow)
+assert(title.parent==value.parent and title.parent.parent.parent==SmartFarmGoldWindow)
 local panel=title.parent;panel.scripts.OnClick(panel,'LeftButton');panel.scripts.OnClick(panel,'RightButton');assert(clicks==0 and resets==0)
 elapsed=120;SmartFarmGoldWindow.scripts.OnUpdate(nil,1);assert(value.text=='30g 00s 00c/hr')
 a.coin=20000;SmartFarmGoldWindow.scripts.OnUpdate(nil,1);assert(value.text=='60g 00s 00c/hr')

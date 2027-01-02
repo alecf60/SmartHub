@@ -141,7 +141,8 @@ end
 function S.toggle()
  if not S.db then return end
  if active then
-  pause('Stopped');if active.kills>0 and active.seconds>0 then S.db.farms[#S.db.farms+1]=active;report('Farm saved.') end
+  pause('Stopped');if active.seconds<S.minimumSeconds(S.db) then report('Discarded: session under '..S.minimumMinutes(S.db)..' minutes.')
+  elseif active.kills>0 and active.seconds>0 then S.db.farms[#S.db.farms+1]=active;report('Farm saved.') end
   active=nil;S.db.draft=nil;pending={};unmatched={}
  else new() end
  redraw()

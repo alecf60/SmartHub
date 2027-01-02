@@ -71,3 +71,32 @@ local savedRate,savedSource=S.forecast(44,S.rank(44),'solo');assert(savedRate==6
 assert(select(1,S.forecast(44,S.rank(44),'raid'))==90000)
 assert(select(1,S.forecast(60,S.rank(60),'solo'))==nil)
 print('Exact benchmarks, interpolation, tier boundaries, adaptive filters, bounded adjustments and idle ETA passed')
+
+dead=false;group=false;instance=false
+S.db.farms={}
+for _,minutes in ipairs({0,5,10,15,30}) do
+ S.db.minimumFarmMinutes=minutes
+ local before=#S.db.farms
+ if minutes>0 then
+  S.toggle();now=now+minutes*60-1;kill(100+minutes);msg('Mob dies, you gain 265 experience.');S.toggle();assert(#S.db.farms==before)
+ end
+ S.toggle();now=now+math.max(1,minutes*60);kill(200+minutes);msg('Mob dies, you gain 265 experience.');S.toggle();assert(#S.db.farms==before+1)
+end
+print('Configurable XP farm cutoff boundary and no minimum passed')
+
+S.db.farms={farm(90,40000,600,'solo')}
+S.invalidateHistory()
+local cached=S.rank(44,true)
+local cachedBench=S.cachedBenchmarks(44,'solo')
+now=now+3599
+assert(S.rank(45,true)==cached and S.cachedBenchmarks(45,'solo')==cachedBench)
+S.toggle();now=now+.5;kill(999);msg('Mob dies, you gain 265 experience.')
+local activeRows=S.rank(45,true)
+assert(#activeRows==2 and (activeRows[1]==cached[1] or activeRows[2]==cached[1]))
+now=now+.5
+local hourly=S.rank(45,true)
+assert(hourly[1]~=cached[1] and hourly[2]~=cached[1])
+S.invalidateHistory()
+local reopened=S.rank(45,true)
+assert(reopened[1]~=hourly[1] and reopened[2]~=hourly[2])
+print('Saved XP history cached between opening and hourly refresh; live row independent')

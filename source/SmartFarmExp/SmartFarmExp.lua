@@ -1,45 +1,75 @@
 local _,S=...
 -- All surfaces use solid vertex colors. No Blizzard inset, parchment, or tiled backdrop.
 local P={base={.055,.088,.096,.97},head={.085,.145,.15,1},line={.24,.38,.37,1},accent={.43,.77,.64,1},text={.93,.96,.94,1},muted={.64,.74,.73,1},gold={1,.82,.43,1},row={.085,.125,.13,.95},alt={.068,.105,.11,.95},hover={.15,.26,.25,1},button={.13,.25,.23,1},danger={.37,.16,.16,1}}
-local function fill(parent,layer,color)
- local tex=parent:CreateTexture(nil,layer);tex:SetAllPoints(parent);tex:SetColorTexture(unpack(color));return tex
+local appearance={background={},foreground={}}
+local function opacity(key)
+ local v=S.db and S.db[key..'Opacity']
+ return type(v)=='number' and v==v and math.max(0,math.min(1,v)) or 1
 end
-local function line(parent,point,vertical,color)
+local trackingAppearance=true
+local function appearanceRegion(region,key)
+ if trackingAppearance then
+  local list=appearance[key];list[#list+1]=region;region:SetAlpha(key=="background" and opacity(key) or 1)
+ end
+ return region
+end
+local function applyOpacity(key)
+ for _,region in ipairs(appearance[key]) do region:SetAlpha(key=="background" and opacity(key) or 1) end
+end
+local function fill(parent,layer,color,group)
+ local tex=parent:CreateTexture(nil,layer);tex:SetAllPoints(parent);tex:SetColorTexture(unpack(color));return appearanceRegion(tex,group or "background")
+end
+local function line(parent,point,vertical,color,group)
  local tex=parent:CreateTexture(nil,'BORDER');tex:SetColorTexture(unpack(color or P.line))
  if vertical then tex:SetWidth(1);tex:SetPoint(point,parent,point,0,0);tex:SetPoint(point=='TOPLEFT' and 'BOTTOMLEFT' or 'BOTTOMRIGHT',parent,point=='TOPLEFT' and 'BOTTOMLEFT' or 'BOTTOMRIGHT',0,0)
  else tex:SetHeight(1);tex:SetPoint(point,parent,point,0,0);tex:SetPoint(point=='TOPLEFT' and 'TOPRIGHT' or 'BOTTOMRIGHT',parent,point=='TOPLEFT' and 'TOPRIGHT' or 'BOTTOMRIGHT',0,0) end
- return tex
+ return appearanceRegion(tex,group or "background")
 end
-local function outline(parent)
- line(parent,'TOPLEFT',false);line(parent,'BOTTOMLEFT',false);line(parent,'TOPLEFT',true);line(parent,'TOPRIGHT',true)
+local function outline(parent,group)
+ line(parent,'TOPLEFT',false,nil,group);line(parent,'BOTTOMLEFT',false,nil,group);line(parent,'TOPLEFT',true,nil,group);line(parent,'TOPRIGHT',true,nil,group)
 end
 local function font(parent,size,color)
  local fs=parent:CreateFontString(nil,'OVERLAY','GameFontHighlight')
  fs:SetFont(STANDARD_TEXT_FONT or 'Fonts\\FRIZQT__.TTF',size,'');fs:SetTextColor(unpack(color or P.text));fs:SetShadowOffset(0,0)
- return fs
+ return appearanceRegion(fs,"foreground")
 end
-local f=CreateFrame('Frame','SmartFarmExpWindow',UIParent)
-f:SetFrameStrata('MEDIUM');fill(f,'BACKGROUND',P.base);outline(f)
+-- The outer window stays unscaled so native dragging and saved dimensions remain stable.
+local minWidth,minHeight=150,150
+local baseWidth,baseHeight=300,240
+local window=CreateFrame('Frame','SmartFarmExpWindow',UIParent)
+window:SetFrameStrata('MEDIUM')
+local f=CreateFrame('Frame',nil,window)
+f:SetPoint('TOPLEFT',window,'TOPLEFT',0,0)
+fill(f,'BACKGROUND',P.base);outline(f)
 local head=CreateFrame('Frame',nil,f);head:SetPoint('TOPLEFT',1,-1);head:SetPoint('TOPRIGHT',-1,-1);head:SetHeight(40);fill(head,'BACKGROUND',P.head)
-local stripe=head:CreateTexture(nil,'ARTWORK');stripe:SetColorTexture(unpack(P.accent));stripe:SetHeight(2);stripe:SetPoint('TOPLEFT');stripe:SetPoint('TOPRIGHT')
+local stripe=appearanceRegion(head:CreateTexture(nil,'ARTWORK'),'background');stripe:SetColorTexture(unpack(P.accent));stripe:SetHeight(2);stripe:SetPoint('TOPLEFT');stripe:SetPoint('TOPRIGHT')
 local emblem=font(head,12,P.accent);emblem:SetPoint('LEFT',12,0);emblem:SetText('SFE')
 f.TitleText=font(head,15,P.text);f.TitleText:SetPoint('LEFT',emblem,'RIGHT',10,0);f.TitleText:SetText('SmartFarmExp')
 local sub=font(head,10,P.muted);sub:SetPoint('LEFT',f.TitleText,'RIGHT',10,0);sub:SetText('PERSONAL FARMS')
 f.CloseButton=CreateFrame('Button',nil,head);f.CloseButton:SetSize(25,25);f.CloseButton:SetPoint('RIGHT',-8,0)
-local closeBG=fill(f.CloseButton,'BACKGROUND',P.head);local closeText=font(f.CloseButton,16,P.muted);closeText:SetPoint('CENTER');closeText:SetText('×')
+local closeBG=fill(f.CloseButton,'BACKGROUND',P.head,'foreground');local closeText=font(f.CloseButton,16,P.muted);closeText:SetPoint('CENTER');closeText:SetText('×')
 f.CloseButton:SetScript('OnEnter',function() closeBG:SetColorTexture(unpack(P.danger));closeText:SetTextColor(unpack(P.text)) end)
 f.CloseButton:SetScript('OnLeave',function() closeBG:SetColorTexture(unpack(P.head));closeText:SetTextColor(unpack(P.muted)) end)
-f:SetSize(420,360);f:SetPoint('CENTER',UIParent,'CENTER',436,100);f:SetMovable(true);f:SetClampedToScreen(true);f:EnableMouse(true);f:RegisterForDrag('LeftButton')
+window.CloseButton=f.CloseButton
+window:SetSize(420,360);window:SetPoint('CENTER',UIParent,'CENTER',436,100);window:SetMovable(true);window:SetClampedToScreen(true);window:EnableMouse(true)
+f:SetSize(420,360);f:EnableMouse(true)
+local function resizeContents()
+ local w,h=window:GetWidth(),window:GetHeight()
+ if w<=0 or h<=0 then return end
+ local scale=math.min(1,w/baseWidth,h/baseHeight)
+ f:SetScale(scale)
+ f:SetSize(w/scale,h/scale)
+end
 head:EnableMouse(true);head:RegisterForDrag('LeftButton')
-f:SetResizable(true);if f.SetResizeBounds then f:SetResizeBounds(300,240,760,700) end
+window:SetResizable(true);if window.SetResizeBounds then window:SetResizeBounds(minWidth,minHeight,760,700) elseif window.SetMinResize then window:SetMinResize(minWidth,minHeight);window:SetMaxResize(760,700) end
 local function save()
  if not S.db then return end
- local x,y=f:GetCenter();local px,py=UIParent:GetCenter()
- if x and y and px and py then S.db.position={x=x-px,y=y-py,w=f:GetWidth(),h=f:GetHeight()} end
+ local x,y=window:GetCenter();local px,py=UIParent:GetCenter()
+ if x and y and px and py then S.db.position={x=x-px,y=y-py,w=window:GetWidth(),h=window:GetHeight()} end
 end
-head:SetScript('OnDragStart',function() f:StartMoving() end);head:SetScript('OnDragStop',function() f:StopMovingOrSizing();save() end)
+head:SetScript('OnDragStart',function() window:StartMoving() end);head:SetScript('OnDragStop',function() window:StopMovingOrSizing();save() end)
 local function button(text,w,fn)
- local b=CreateFrame('Button',nil,f);b:SetSize(w,30);outline(b);b.bg=fill(b,'BACKGROUND',P.button);b.normal=P.button
+ local b=CreateFrame('Button',nil,f);b:SetSize(w,30);outline(b,'foreground');b.bg=fill(b,'BACKGROUND',P.button,'foreground');b.normal=P.button
  local caption=font(b,12,P.text);caption:SetPoint('CENTER')
  function b:SetText(v) caption:SetText(v) end
  b:SetText(text);b:SetScript('OnClick',fn)
@@ -60,7 +90,7 @@ local col1=font(heading,10,P.muted);col1:SetPoint('LEFT',10,0);col1:SetText('REC
 local col2=font(heading,10,P.gold);col2:SetPoint('RIGHT',10,0);col2:SetText('XP / HOUR')
 local scroll=CreateFrame('ScrollFrame',nil,f);scroll:SetPoint('TOPLEFT',12,-162);scroll:SetPoint('BOTTOMRIGHT',-22,26);scroll:EnableMouseWheel(true)
 local rail=CreateFrame('Frame',nil,f);rail:SetPoint('TOPLEFT',scroll,'TOPRIGHT',4,0);rail:SetPoint('BOTTOMRIGHT',scroll,'BOTTOMRIGHT',10,0);fill(rail,'BACKGROUND',P.head)
-local thumb=rail:CreateTexture(nil,'ARTWORK');thumb:SetColorTexture(unpack(P.accent));thumb:SetWidth(4)
+local thumb=appearanceRegion(rail:CreateTexture(nil,'ARTWORK'),'foreground');thumb:SetColorTexture(unpack(P.accent));thumb:SetWidth(4)
 local function syncThumb()
  local range=math.max(0,scroll:GetVerticalScrollRange());local h=rail:GetHeight()
  thumb:ClearAllPoints()
@@ -106,7 +136,7 @@ local function tooltip(self)
  local left,rest=S.remaining()
  GameTooltip:AddLine('Estimated time to level: '..duration(left and l<60 and S.eta(r.rate,left,rest) or nil))
  GameTooltip:AddLine('Projections assume the same kill pace, group composition and XP bonuses.',.65,.75,.73,true)
- local targets=S.benchmarks(l,r.mode)
+ local targets=S.cachedBenchmarks(l,r.mode)
  GameTooltip:AddLine(string.format('Poor: %s | Decent: %s | Good: %s | Excellent: %s',number(targets.poor),number(targets.decent),number(targets.good),number(targets.excellent)),.8,.8,.8,true)
  GameTooltip:AddLine(string.format('%s profile | %d qualifying saved farms | %.0f%% of base',r.mode,targets.samples,100*targets.factor),.65,.75,.73,true)
  if r.seconds<60 or a.kills<5 then GameTooltip:AddLine('Early sample; rate still stabilizing.',1,.75,.3,true) end
@@ -128,7 +158,7 @@ reset:SetScript('OnClick',function() if S.active() then StaticPopup_Show('SMARTF
 local function row(i)
  if rows[i] then return rows[i] end
  local b=CreateFrame('Button',nil,content);b:SetHeight(48);b.normal=i%2==0 and P.alt or P.row;b.bg=fill(b,'BACKGROUND',b.normal);b:RegisterForClicks('LeftButtonUp','RightButtonUp')
- b.icon=b:CreateTexture(nil,'ARTWORK');b.icon:SetSize(28,28);b.icon:SetPoint('LEFT',8,0)
+ b.icon=appearanceRegion(b:CreateTexture(nil,'ARTWORK'),'foreground');b.icon:SetSize(28,28);b.icon:SetPoint('LEFT',8,0)
  b.name=font(b,12,P.text);b.name:SetPoint('TOPLEFT',44,-8);b.name:SetJustifyH('LEFT');b.name:SetWordWrap(false)
  b.detail=font(b,10,P.muted);b.detail:SetPoint('TOPLEFT',44,-27);b.detail:SetJustifyH('LEFT');b.detail:SetWordWrap(false)
  b.rate=font(b,12,P.gold);b.rate:SetPoint('TOPRIGHT',-8,-8)
@@ -161,17 +191,17 @@ local function statusText(l,ranked,currentTargets)
  else etaValue:SetText('-- | no reliable farm') end
 end
 function S.refresh()
- if not S.db then return end
- local level=UnitLevel('player');local ranked=S.rank(level);local currentMode=S.context()
- local benchmarks={[currentMode]=S.benchmarks(level,currentMode)}
+ if not S.db or not window:IsShown() then return end
+ local level=UnitLevel('player');local ranked=S.rank(level,true);local currentMode=S.context()
+ local benchmarks={[currentMode]=S.cachedBenchmarks(level,currentMode)}
  statusText(level,ranked,benchmarks[currentMode])
  local w=math.max(1,f:GetWidth()-34);sub:SetShown(f:GetWidth()>=405)
  local bw=math.floor((f:GetWidth()-34)/3);track:SetWidth(bw);pause:SetWidth(bw);reset:SetWidth(bw)
  content:SetWidth(w);content:SetHeight(math.max(1,#ranked*50))
  for i,r in ipairs(ranked) do
-  local b=row(i);b.value=r;b:ClearAllPoints();b:SetPoint('TOPLEFT',0,-(i-1)*50);b:SetWidth(w)
+  local b=row(i);local targets=benchmarks[r.mode];if not targets then targets=S.cachedBenchmarks(level,r.mode);benchmarks[r.mode]=targets end
+  if b.value~=r or b.layoutWidth~=w or b.targets~=targets then b.value=r;b.layoutWidth=w;b.targets=targets;b:ClearAllPoints();b:SetPoint('TOPLEFT',0,-(i-1)*50);b:SetWidth(w)
   b.name:SetWidth(math.max(1,w-165));b.detail:SetWidth(math.max(1,w-52));b.name:SetText((r.live and '• ' or i..'. ')..r.name);b.detail:SetText(r.farm.zone..' | '..number(r.kph)..' kills/h')
-  local targets=benchmarks[r.mode];if not targets then targets=S.benchmarks(level,r.mode);benchmarks[r.mode]=targets end
   local tier=S.tier(r.rate,targets)
   local early=r.seconds<60 or r.farm.kills<5
   local color=early or r.coverage<.8
@@ -181,23 +211,71 @@ function S.refresh()
   elseif tier=='poor' then b.normal={.32,.12,.14,.96};b.rate:SetTextColor(1,.48,.48,1)
   elseif tier=='below' then b.normal={.29,.19,.11,.96};b.rate:SetTextColor(1,.65,.39,1)
   else b.normal={.27,.23,.12,.96};b.rate:SetTextColor(1,.82,.43,1) end
-  b.bg:SetColorTexture(unpack(b.normal));b.rate:SetText((r.coverage<.8 and '~' or '')..number(r.rate)..'/hr');b.icon:SetTexture(136243);b:Show()
+  b.bg:SetColorTexture(unpack(b.normal));b.rate:SetText((r.coverage<.8 and '~' or '')..number(r.rate)..'/hr');b.icon:SetTexture(136243);end;b:Show()
  end
  for i=#ranked+1,#rows do rows[i]:Hide() end
  empty:SetShown(#ranked==0);emptyHint:SetShown(#ranked==0);footer:SetText(#ranked..' farms | XP/hr excludes rested bonus');syncThumb()
 end
 local grip=CreateFrame('Button',nil,f);grip:SetSize(18,18);grip:SetPoint('BOTTOMRIGHT',-3,3);local handle=font(grip,13,P.muted);handle:SetPoint('CENTER');handle:SetText('///')
-grip:SetScript('OnMouseDown',function() f:StartSizing('BOTTOMRIGHT') end);grip:SetScript('OnMouseUp',function() f:StopMovingOrSizing();save() end)
-f:SetScript('OnSizeChanged',function() S.refresh() end)
-f:SetScript('OnShow',function() if S.db then S.db.shown=true;S.refresh() end end)
-f.CloseButton:SetScript('OnClick',function() save();if S.db then S.db.shown=false end;f:Hide() end)
+grip:SetScript('OnMouseDown',function() window:StartSizing('BOTTOMRIGHT') end);grip:SetScript('OnMouseUp',function() window:StopMovingOrSizing();save() end)
+window:SetScript('OnSizeChanged',function() resizeContents();S.refresh() end)
+window:SetScript('OnShow',function() if S.db then S.db.shown=true;S.invalidateHistory();S.refresh() end end)
+f.CloseButton:SetScript('OnClick',function() save();if S.db then S.db.shown=false end;window:Hide() end)
 
-local tick=0;f:SetScript('OnUpdate',function(_,dt) tick=tick+dt;if tick>=1 then tick=0;if S.db then S.refresh() end end end)
+-- Independent settings window; no main-window opacity is inherited here.
+trackingAppearance=false
+local settings=CreateFrame('Frame','SmartFarmExpSettings',UIParent)
+settings:SetSize(340,355);settings:SetPoint('CENTER');settings:SetFrameStrata('DIALOG');settings:SetMovable(true);settings:SetClampedToScreen(true);settings:EnableMouse(true);settings:Hide()
+fill(settings,'BACKGROUND',P.base);outline(settings)
+local settingHead=CreateFrame('Frame',nil,settings);settingHead:SetPoint('TOPLEFT',1,-1);settingHead:SetPoint('TOPRIGHT',-1,-1);settingHead:SetHeight(40);fill(settingHead,'BACKGROUND',P.head)
+local settingStripe=settingHead:CreateTexture(nil,'ARTWORK');settingStripe:SetColorTexture(unpack(P.accent));settingStripe:SetHeight(2);settingStripe:SetPoint('TOPLEFT');settingStripe:SetPoint('TOPRIGHT')
+local settingsTitle=font(settingHead,15,P.text);settingsTitle:SetPoint('LEFT',12,0);settingsTitle:SetText('SmartFarmExp settings')
+local settingsClose=CreateFrame('Button',nil,settingHead);settingsClose:SetSize(25,25);settingsClose:SetPoint('RIGHT',-8,0);local closeLabel=font(settingsClose,16,P.muted);closeLabel:SetPoint('CENTER');closeLabel:SetText('×')
+settingsClose:SetScript('OnClick',function() settings:Hide() end)
+settingHead:EnableMouse(true);settingHead:RegisterForDrag('LeftButton');settingHead:SetScript('OnDragStart',function() settings:StartMoving() end);settingHead:SetScript('OnDragStop',function() settings:StopMovingOrSizing() end)
+local durationTitle=font(settings,12,P.accent);durationTitle:SetPoint('TOPLEFT',15,-52);durationTitle:SetText('DISCARD FARM')
+local choices={}
+local function updateChoices()
+ for _,choice in ipairs(choices) do choice.mark:SetShown(S.minimumMinutes(S.db)==choice.minutes) end
+end
+for i,minutes in ipairs({5,10,15,30,0}) do
+ local b=CreateFrame('Button',nil,settings);b:SetSize(310,23);b:SetPoint('TOPLEFT',15,-72-(i-1)*24)
+ local bullet=CreateFrame('Frame',nil,b);bullet:SetSize(15,15);bullet:SetPoint('LEFT',0,0);fill(bullet,'BACKGROUND',P.button);outline(bullet)
+ b.mark=bullet:CreateTexture(nil,'ARTWORK');b.mark:SetPoint('TOPLEFT',3,-3);b.mark:SetPoint('BOTTOMRIGHT',-3,3);b.mark:SetColorTexture(unpack(P.accent))
+ local label=font(b,12,P.text);label:SetPoint('LEFT',bullet,'RIGHT',9,0);label:SetText(minutes==0 and 'Do not discard based on duration' or ('Less than '..minutes..' minutes'))
+ b.minutes=minutes;choices[#choices+1]=b
+ b:SetScript('OnClick',function() if S.db then S.db.minimumFarmMinutes=minutes;updateChoices();S.refresh() end end)
+end
+local sliders={}
+local function opacitySlider(key,label,y)
+ local title=font(settings,12,P.text);title:SetPoint('TOPLEFT',15,y);title:SetText(label)
+ local value=font(settings,12,P.accent);value:SetPoint('TOPRIGHT',-15,y)
+ local slider=CreateFrame('Slider',nil,settings);slider:SetOrientation('HORIZONTAL');slider:SetMinMaxValues(0,100);slider:SetValueStep(5);if slider.SetObeyStepOnDrag then slider:SetObeyStepOnDrag(true) end
+ slider:SetSize(310,20);slider:SetPoint('TOPLEFT',15,y-18);slider:EnableMouse(true)
+ local rail=slider:CreateTexture(nil,'BACKGROUND');rail:SetPoint('LEFT');rail:SetPoint('RIGHT');rail:SetHeight(6);rail:SetColorTexture(unpack(P.line))
+ local thumb=slider:CreateTexture(nil,'ARTWORK');thumb:SetSize(12,18);thumb:SetColorTexture(unpack(P.accent));slider:SetThumbTexture(thumb)
+ slider:SetScript('OnValueChanged',function(_,amount)
+  value:SetText(string.format('%d%%',math.floor(amount+.5)))
+  if S.db then S.db[key..'Opacity']=amount/100;if key=='window' then window:SetAlpha(opacity('window')) else applyOpacity(key) end end
+ end)
+ sliders[#sliders+1]={slider=slider,key=key,value=value}
+end
+opacitySlider('background','Background & borders opacity',-205)
+opacitySlider('window','Entire window opacity',-265)
+local function openSettings()
+ if not S.db then return end
+ updateChoices()
+ for _,entry in ipairs(sliders) do local n=opacity(entry.key)*100;entry.slider:SetValue(n);entry.value:SetText(string.format('%d%%',math.floor(n+.5))) end
+ settings:Show()
+end
+trackingAppearance=true
+local tick=0;window:SetScript('OnUpdate',function(_,dt) tick=tick+dt;if tick>=1 then tick=0;if S.db then S.refresh() end end end)
 SLASH_SMARTFARMEXP1='/sfe';SlashCmdList.SMARTFARMEXP=function(msg)
+ if msg=='settings' then openSettings();return end
  local goal=tonumber(msg and msg:match('^goal%s+(%d+)$'))
  if goal and goal>0 and S.db then S.db.benchmarkScale=goal/40000;S.refresh()
  elseif msg=='goal reset' and S.db then S.db.benchmarkScale=nil;S.refresh() end
- f:Show()
+ window:Show()
 end
 -- Both addons register the same dispatcher so load order never matters.
 SLASH_SMARTFARMBOTH1='/sf'
@@ -207,8 +285,10 @@ SlashCmdList.SMARTFARMBOTH=function()
 end
 local login=CreateFrame('Frame');login:RegisterEvent('PLAYER_LOGIN');login:SetScript('OnEvent',function()
  if not S.init() then return end
+ if S.db.shown==false then window:Hide() end
  S.restoreDraft()
  local p=S.db.position
- if p then f:ClearAllPoints();f:SetPoint('CENTER',UIParent,'CENTER',p.x,p.y);f:SetSize(math.max(300,p.w),math.max(240,p.h)) end
- S.refresh();if S.db.shown==false then f:Hide() else f:Show() end
+ if p then window:ClearAllPoints();window:SetPoint('CENTER',UIParent,'CENTER',p.x,p.y);window:SetSize(math.max(minWidth,math.min(760,p.w)),math.max(minHeight,math.min(700,p.h))) end
+ resizeContents();applyOpacity('background');window:SetAlpha(opacity('window'))
+ S.refresh();if S.db.shown==false then window:Hide() else window:Show() end
 end)

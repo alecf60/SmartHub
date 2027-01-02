@@ -6,6 +6,12 @@ function S.safe(fn,...)
 end
 function S.num(v) return readable(v) and type(v)=='number' and v==v and v>=0 and v<math.huge end
 function S.str(v) return readable(v) and type(v)=='string' end
+function S.minimumMinutes(db)
+ local value=db and db.minimumFarmMinutes
+ if value==0 or value==5 or value==10 or value==15 or value==30 then return value end
+ return 0
+end
+function S.minimumSeconds(db) return S.minimumMinutes(db)*60 end
 function S.init()
  SmartFarmExpDB=type(SmartFarmExpDB)=='table' and SmartFarmExpDB or {}
  local key=S.safe(UnitGUID,'player');if not S.str(key) then return end
@@ -142,21 +148,57 @@ function S.project(a,level,seconds)
  end
  return xp*3600/math.max(1,seconds),covered/math.max(1,a.kills)
 end
-function S.rank(level)
- local r={}
- local function add(a,live)
-  local seconds=live and S.elapsed() or a.seconds
-  local base,coverage=S.project(a,level,seconds)
-  local measured=a.xp*3600/math.max(1,seconds)
-  local name,count='Unknown creature',0
-  local totals={}
-  for _,m in pairs(a.mobs) do totals[m.name]=(totals[m.name] or 0)+m.count end
-  for n,c in pairs(totals) do if c>count or (c==count and n<name) then name,count=n,c end end
-  r[#r+1]={farm=a,name=name,seconds=seconds,kph=a.kills*3600/math.max(1,seconds),rate=base,measured=measured,coverage=coverage,live=live,mode=S.farmContext(a)}
+local function rankRow(a,level,live)
+ local seconds=live and S.elapsed() or a.seconds
+ local base,coverage=S.project(a,level,seconds)
+ local measured=a.xp*3600/math.max(1,seconds)
+ local name,count='Unknown creature',0
+ local totals={}
+ for _,m in pairs(a.mobs) do totals[m.name]=(totals[m.name] or 0)+m.count end
+ for n,c in pairs(totals) do if c>count or (c==count and n<name) then name,count=n,c end end
+ return {farm=a,name=name,seconds=seconds,kph=a.kills*3600/math.max(1,seconds),rate=base,measured=measured,coverage=coverage,live=live,mode=S.farmContext(a)}
+end
+local function rankBefore(a,b)
+ if a.rate==b.rate then return a.farm.id<b.farm.id end
+ return a.rate>b.rate
+end
+local function calculateSaved(level)
+ local rows={}
+ for _,a in ipairs(S.db.farms) do rows[#rows+1]=rankRow(a,level,false) end
+ table.sort(rows,rankBefore)
+ return rows
+end
+local history
+function S.invalidateHistory() history=nil end
+local function refreshHistory(level)
+ local now=S.safe(GetTime) or 0
+ local db=S.db
+ local newClock=not history or history.db~=db or now<history.at or now>=history.nextAt
+ if newClock or history.farms~=db.farms or history.count~=#db.farms or history.scale~=db.benchmarkScale then
+  -- Opening starts the hourly clock. Saving/deleting updates the list immediately,
+  -- but does not delay the next scheduled hourly refresh.
+  local deadline=newClock and now+3600 or history.nextAt
+  history={db=db,farms=db.farms,count=#db.farms,level=level,scale=db.benchmarkScale,at=now,nextAt=deadline,rows=calculateSaved(level),benchmarks={}}
  end
- for _,a in ipairs(S.db.farms) do add(a,false) end
- local a=S.active();if a and a.kills>0 then add(a,true) end
- table.sort(r,function(a,b) if a.rate==b.rate then return a.farm.id<b.farm.id end return a.rate>b.rate end)
+ return history
+end
+function S.cachedBenchmarks(level,mode)
+ local h=refreshHistory(level)
+ mode=mode or 'solo'
+ if not h.benchmarks[mode] then h.benchmarks[mode]=S.benchmarks(h.level,mode) end
+ return h.benchmarks[mode]
+end
+function S.rank(level,useCache)
+ local saved=useCache and refreshHistory(level).rows or calculateSaved(level)
+ local a=S.active()
+ if not a or a.kills==0 then return saved end
+ -- Insert the live row into already sorted saved rows, without reprojecting history.
+ local r={};local live=rankRow(a,level,true);local placed=false
+ for _,v in ipairs(saved) do
+  if not placed and rankBefore(live,v) then r[#r+1]=live;placed=true end
+  r[#r+1]=v
+ end
+ if not placed then r[#r+1]=live end
  return r
 end
 function S.eta(rate,left,rest)

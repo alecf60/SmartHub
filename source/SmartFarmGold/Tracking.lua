@@ -191,7 +191,7 @@ function SF.toggle()
   -- the stopped meter without changing actual coin, quantities or elapsed time.
   SF.db.lastLiveSession={coin=a.coin,items=a.items,elapsed=elapsed,valueRevision=0,moneyUnparsed=a.moneyUnparsed,lootUnparsed=a.lootUnparsed}
   SF.invalidateLiveValues()
-  if elapsed<900 and not a.interrupted then report('Discarded: session under 15 minutes.')
+  if elapsed<SF.minimumSeconds(SF.db) and (SF.db.minimumFarmMinutes~=nil or not a.interrupted) then report('Discarded: session under '..SF.minimumMinutes(SF.db)..' minutes.')
   else
    local farm=SF.finish(a,elapsed,SF.db)
    if farm then report('Farm saved. '..a.kills..' observed kills in '..math.floor(elapsed/60)..' min.'..(a.hidden and ' Some kill events were hidden.' or '')..(a.moneyUnparsed and ' Some coin messages unreadable.' or '')) else report('No recorded farming activity; discarded.') end
@@ -204,7 +204,7 @@ function SF.toggle()
 
  suspendCasual()
  active={map=map,x=x,y=y,zone=zone,start=GetTime(),elapsed=0,runningSince=GetTime(),kills=0,coin=0,items={},valueRevision=0,mobs={},seen={},names={}};checkpoint()
- cacheTarget('target');report('Tracking started. Stop after at least 15 minutes.');update()
+ cacheTarget('target');report(SF.minimumMinutes(SF.db)>0 and ('Tracking started. Stop after at least '..SF.minimumMinutes(SF.db)..' minutes.') or 'Tracking started.');update()
 end
 f:SetScript('OnEvent',function(_,event,...)
  if event=='PLAYER_LOGOUT' then
