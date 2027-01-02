@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: SmartFarmExp
 ## Notes: Personal XP farm ledger with level-adjusted estimates
-## Version: 1.1.1
+## Version: 1.1.2
 ## SavedVariables: SmartFarmExpDB
 Core.lua
 Tracking.lua
