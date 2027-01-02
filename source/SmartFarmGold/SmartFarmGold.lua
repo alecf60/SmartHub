@@ -140,7 +140,7 @@ local footer=font(f,10,P.muted);footer:SetPoint('BOTTOMLEFT',13,8);footer:SetTex
 local content=CreateFrame('Frame',nil,scroll);content:SetSize(1,1);scroll:SetScrollChild(content)
 local rows={}
 local function coin(v)
- v=math.max(0,math.floor(v+.5));return string.format('%dg %02ds %02dc',math.floor(v/10000),math.floor(v/100)%100,v%100)
+ local silver=math.floor(math.max(0,v)/100);return string.format('%dg %02ds',math.floor(silver/100),silver%100)
 end
 local lastMeter,meterMode
 local function meterText()
