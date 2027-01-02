@@ -57,12 +57,14 @@ f.SettingsButton:SetScript('OnLeave',function() settingsCog:SetVertexColor(unpac
 window.CloseButton=f.CloseButton
 window:SetSize(420,360);window:SetPoint('CENTER',UIParent,'CENTER',0,100);window:SetMovable(true);window:SetClampedToScreen(true);window:EnableMouse(true)
 f:SetSize(420,360);f:EnableMouse(true)
+local layoutLiveMeter
 local function resizeContents()
  local w,h=window:GetWidth(),window:GetHeight()
  if w<=0 or h<=0 then return end
  local scale=math.min(1,w/baseWidth,h/baseHeight)
  f:SetScale(scale)
  f:SetSize(w/scale,h/scale)
+ if layoutLiveMeter then layoutLiveMeter() end
 end
 head:EnableMouse(true);head:RegisterForDrag('LeftButton')
 window:SetResizable(true);if window.SetResizeBounds then window:SetResizeBounds(minWidth,minHeight,760,700) elseif window.SetMinResize then window:SetMinResize(minWidth,minHeight);window:SetMaxResize(760,700) end
@@ -85,14 +87,42 @@ local function button(text,w,fn)
 end
 local track=button('Start Tracking',128,function() SF.toggle() end);track:SetPoint('TOPLEFT',12,-52)
 local scan=button('Scan AH',105,function() SF.startScan() end);scan:SetPoint('LEFT',track,'RIGHT',5,0)
-local status=font(f,11,P.muted);status:SetPoint('TOPLEFT',13,-93);status:SetPoint('RIGHT',-13,0);status:SetJustifyH('LEFT');status:SetWordWrap(false)
-local livePanel=CreateFrame('Button',nil,f);livePanel:SetPoint('TOPLEFT',12,-108);livePanel:SetPoint('TOPRIGHT',-12,-108);livePanel:SetHeight(24);livePanel:EnableMouse(true);livePanel:RegisterForClicks('LeftButtonUp','RightButtonUp');local liveBG=fill(livePanel,'BACKGROUND',P.head)
-local liveLabel=font(livePanel,11,P.muted);liveLabel:SetPoint('LEFT',8,0);liveLabel:SetText('Gold / hour')
-local liveValue=font(livePanel,15,P.gold);liveValue:SetPoint('RIGHT',-8,0);liveValue:SetText('--')
-local heading=CreateFrame('Frame',nil,f);heading:SetPoint('TOPLEFT',12,-136);heading:SetPoint('TOPRIGHT',-12,-136);heading:SetHeight(24);fill(heading,'BACKGROUND',P.head)
+local status=font(f,11,P.muted);status:SetPoint('TOPLEFT',13,-104);status:SetPoint('RIGHT',-13,0);status:SetJustifyH('LEFT');status:SetWordWrap(false)
+local livePanel=CreateFrame('Button',nil,f);livePanel:SetHeight(48);livePanel:EnableMouse(true);livePanel:RegisterForClicks('LeftButtonUp','RightButtonUp')
+local liveBG=fill(livePanel,'BACKGROUND',{0,0,0,0})
+local liveLabel=font(livePanel,11,P.muted);liveLabel:SetPoint('TOP',0,-3);liveLabel:SetText('Gold / hour');liveLabel:SetWordWrap(false)
+local liveValue=font(livePanel,20,P.gold);liveValue:SetPoint('CENTER',0,-9);liveValue:SetText('--');liveValue:SetWordWrap(false)
+local meterWidth,lastFittedText,lastFittedWidth
+local meterFont=liveValue:GetFont()
+local function fitLiveValue()
+ local value=liveValue:GetText()
+ if not meterWidth or (lastFittedText==value and lastFittedWidth==meterWidth) then return end
+ lastFittedText,lastFittedWidth=value,meterWidth
+ liveValue:SetFont(meterFont,20,'')
+ local wanted=math.max(1,meterWidth-8)
+ local measured=liveValue:GetStringWidth()
+ if measured>wanted then liveValue:SetFont(meterFont,math.max(8,math.floor(20*wanted/measured)),'') end
+end
+layoutLiveMeter=function()
+ local width=f:GetWidth()
+ local compact=width<405
+ track:SetSize(128,compact and 22 or 30)
+ scan:ClearAllPoints()
+ if compact then
+  scan:SetSize(128,22);scan:SetPoint('TOPLEFT',track,'BOTTOMLEFT',0,-4)
+ else
+  scan:SetSize(105,30);scan:SetPoint('LEFT',track,'RIGHT',5,0)
+ end
+ local left=12+(compact and 128 or 238)+8
+ livePanel:ClearAllPoints();livePanel:SetPoint('TOPLEFT',left,-52);livePanel:SetPoint('TOPRIGHT',-12,-52)
+ meterWidth=width-left-12
+ fitLiveValue()
+end
+layoutLiveMeter()
+local heading=CreateFrame('Frame',nil,f);heading:SetPoint('TOPLEFT',12,-122);heading:SetPoint('TOPRIGHT',-12,-122);heading:SetHeight(24);fill(heading,'BACKGROUND',P.head)
 local col1=font(heading,10,P.muted);col1:SetPoint('LEFT',10,0);col1:SetText('RECORDED FARM')
 local col2=font(heading,10,P.gold);col2:SetPoint('RIGHT',-10,0);col2:SetText('GOLD / HOUR')
-local scroll=CreateFrame('ScrollFrame',nil,f);scroll:SetPoint('TOPLEFT',12,-163);scroll:SetPoint('BOTTOMRIGHT',-22,26);scroll:EnableMouseWheel(true)
+local scroll=CreateFrame('ScrollFrame',nil,f);scroll:SetPoint('TOPLEFT',12,-149);scroll:SetPoint('BOTTOMRIGHT',-22,26);scroll:EnableMouseWheel(true)
 local rail=CreateFrame('Frame',nil,f);rail:SetPoint('TOPLEFT',scroll,'TOPRIGHT',4,0);rail:SetPoint('BOTTOMRIGHT',scroll,'BOTTOMRIGHT',10,0);fill(rail,'BACKGROUND',P.head)
 local thumb=appearanceRegion(rail:CreateTexture(nil,'ARTWORK'),'foreground');thumb:SetColorTexture(unpack(P.accent));thumb:SetWidth(4)
 local function syncThumb()
@@ -132,7 +162,7 @@ local function meterText()
   meterMode='idle';title='Start casual meter'
  end
  lastMeter=m;liveLabel:SetText(title)
- liveValue:SetText(m and (coin(m.gph)..'/hr') or '--')
+ liveValue:SetText(m and (coin(m.gph)..'/hr') or '--');fitLiveValue()
  if m and (m.pending>0 or m.partial) then liveValue:SetTextColor(1,.65,.35,1)
  else liveValue:SetTextColor(unpack(P.gold)) end
 end
@@ -174,7 +204,7 @@ local function meterTooltip()
  GameTooltip:Show()
 end
 livePanel:SetScript('OnEnter',function() if not SF.active() then liveBG:SetColorTexture(unpack(P.hover)) end;meterTooltip() end)
-livePanel:SetScript('OnLeave',function() liveBG:SetColorTexture(unpack(P.head));GameTooltip:Hide() end)
+livePanel:SetScript('OnLeave',function() liveBG:SetColorTexture(0,0,0,0);GameTooltip:Hide() end)
 livePanel:SetScript('OnClick',function(_,click)
  if SF.active() or not SF.db then return end
  if click=='RightButton' then SF.casualReset() else SF.casualToggle() end
