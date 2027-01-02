@@ -50,6 +50,10 @@ f.CloseButton=CreateFrame('Button',nil,head);f.CloseButton:SetSize(25,25);f.Clos
 local closeBG=fill(f.CloseButton,'BACKGROUND',P.head,'foreground');local closeText=font(f.CloseButton,16,P.muted);closeText:SetPoint('CENTER');closeText:SetText('×')
 f.CloseButton:SetScript('OnEnter',function() closeBG:SetColorTexture(unpack(P.danger));closeText:SetTextColor(unpack(P.text)) end)
 f.CloseButton:SetScript('OnLeave',function() closeBG:SetColorTexture(unpack(P.head));closeText:SetTextColor(unpack(P.muted)) end)
+f.SettingsButton=CreateFrame('Button',nil,head);f.SettingsButton:SetSize(25,25);f.SettingsButton:SetPoint('RIGHT',f.CloseButton,'LEFT',-2,0)
+local settingsCog=appearanceRegion(f.SettingsButton:CreateTexture(nil,'ARTWORK'),'foreground');settingsCog:SetSize(16,16);settingsCog:SetPoint('CENTER');settingsCog:SetTexture('Interface\\AddOns\\SmartFarmGold\\SettingsCog.tga');settingsCog:SetVertexColor(unpack(P.muted))
+f.SettingsButton:SetScript('OnEnter',function() settingsCog:SetVertexColor(unpack(P.text)) end)
+f.SettingsButton:SetScript('OnLeave',function() settingsCog:SetVertexColor(unpack(P.muted)) end)
 window.CloseButton=f.CloseButton
 window:SetSize(420,360);window:SetPoint('CENTER',UIParent,'CENTER',0,100);window:SetMovable(true);window:SetClampedToScreen(true);window:EnableMouse(true)
 f:SetSize(420,360);f:EnableMouse(true)
@@ -288,6 +292,7 @@ local function openSettings()
  for _,entry in ipairs(sliders) do local n=opacity(entry.key)*100;entry.slider:SetValue(n);entry.value:SetText(string.format('%d%%',math.floor(n+.5))) end
  settings:Show()
 end
+f.SettingsButton:SetScript('OnClick',openSettings)
 trackingAppearance=true
 local tick=0;window:SetScript('OnUpdate',function(_,dt) tick=tick+dt;if tick>=1 then tick=0;if SF.db then statusText() end end end)
 SLASH_SMARTFARMGOLD1='/sfg';SlashCmdList.SMARTFARMGOLD=function(msg) if msg=='settings' then openSettings();return end;window:Show() end

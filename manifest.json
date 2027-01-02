@@ -37,18 +37,18 @@
     "migration_only": true
   },
   "SmartFarmGold": {
-    "version": "3.3.2",
-    "path": "releases/SmartFarmGold-3.3.2.zip",
-    "sha256": "8d3dcbe92e73d2e008beec533cb0704ba07bd97e0908528eec0880065eee5999",
+    "version": "3.3.3",
+    "path": "releases/SmartFarmGold-3.3.3.zip",
+    "sha256": "245c677676d2231b5320a20a41abdf44812d95f8100c401ec595b394b07b49f4",
     "icon": {
       "path": "icons/SmartFarmGold.png",
       "sha256": "79a4256daf0f5ad9275919539f5202400179ac431c5f417fa20c1f4fd4b85bc9"
     }
   },
   "SmartFarmExp": {
-    "version": "1.1.2",
-    "path": "releases/SmartFarmExp-1.1.2.zip",
-    "sha256": "024b4aae0ba572f0a740dabf57f65983a5f2158b5e08659c7012e89278171f3c",
+    "version": "1.1.3",
+    "path": "releases/SmartFarmExp-1.1.3.zip",
+    "sha256": "ed953fc04a9fd2df0bcfc99259a0878699eeda37472174f6674ec88a09173bba",
     "icon": {
       "path": "icons/SmartFarmExp.png",
       "sha256": "c157a89d4ee6e371f08c6230425d173e2e9589666b29d828511d90453db3ad69"
